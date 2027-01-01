@@ -44,6 +44,7 @@ import type {
   FocusNodeItem,
   FocusTrapFinding,
   HealthResponse,
+  NeedsHumanReviewItem,
   PatchCompileTurn,
   PresetId,
   ScreenReaderTtsResponse,
@@ -265,6 +266,152 @@ function speakWithWebSpeech(text: string) {
   }
 }
 
+const PLAIN_ENGLISH_VIOLATION_MAP: Record<
+  string,
+  { title: string; explanation: string }
+> = {
+  "button-name": {
+    title: "Button has no spoken name",
+    explanation:
+      "This button has no text or label, so a screen reader just says 'button' without telling the user what it does.",
+  },
+  "color-contrast": {
+    title: "Text is too faint to read",
+    explanation:
+      "The text color blends too closely into its background, making it hard to read for low-vision users or in bright light.",
+  },
+  "html-has-lang": {
+    title: "Page language is missing",
+    explanation:
+      'Without a language tag (like lang="en"), screen readers may pronounce words using the wrong accent and rules.',
+  },
+  label: {
+    title: "Form field has no clear label",
+    explanation:
+      "Placeholder text disappears as soon as you type. Add a real label so assistive tools announce what to enter.",
+  },
+  "image-alt": {
+    title: "Image has no useful description",
+    explanation:
+      "People who cannot see the page rely on alt text to understand what informative images show.",
+  },
+  "document-title": {
+    title: "Page tab title is missing",
+    explanation:
+      "Screen readers announce the page title first so users know which tab or page they landed on.",
+  },
+  "landmark-one-main": {
+    title: "Main content area is not marked",
+    explanation:
+      "Wrapping primary content in a <main> tag lets keyboard and screen-reader users jump straight past repeated headers.",
+  },
+  "page-has-heading-one": {
+    title: "Page has no main heading",
+    explanation:
+      "Adding one clear <h1> heading gives screen-reader users an instant summary of what the page is about.",
+  },
+  region: {
+    title: "Some content sits outside page landmarks",
+    explanation:
+      "Grouping content inside <header>, <main>, or <footer> helps users skip between sections quickly.",
+  },
+  "link-name": {
+    title: "Link has no descriptive name",
+    explanation:
+      "Screen-reader users often browse a list of links alone, so vague or empty links give no clue where they go.",
+  },
+};
+
+function getPlainEnglishFocusTrap(trap: FocusTrapFinding): {
+  title: string;
+  explanation: string;
+} {
+  let title = "Popup close button cannot be reached by keyboard";
+  if (trap.blocksEscape && trap.blocksTabEscape) {
+    title = "Keyboard users get trapped inside this popup";
+  } else if (trap.blocksEscape) {
+    title = "Popup ignores the Escape key";
+  } else if (trap.blocksTabEscape) {
+    title = "Tab key cannot leave this popup";
+  }
+
+  const parts: string[] = [];
+  if (trap.blocksEscape) {
+    parts.push("Pressing Escape does not close it.");
+  }
+  if (trap.blocksTabEscape) {
+    parts.push(
+      "Pressing Tab gets stuck in a loop with no way back to the page."
+    );
+  }
+  if (!trap.hasFocusableClose) {
+    parts.push(
+      "The close (×) icon is not a real keyboard button, so keyboard and screen-reader users cannot reach it."
+    );
+  }
+
+  return {
+    title,
+    explanation:
+      parts.join(" ") ||
+      "Keyboard users cannot safely dismiss or leave this popup.",
+  };
+}
+
+function countNeedsHumanReview(
+  html: string,
+  items?: NeedsHumanReviewItem[]
+): number {
+  const matches = html.match(/\[Needs human review[^\]]*\]/gi) ?? [];
+  return Math.max(items?.length ?? 0, matches.length);
+}
+
+function getPlainEnglishGateStatus(gate: SemanticGateItem): {
+  label: string;
+  className: string;
+} {
+  if (!gate.passed) {
+    return {
+      label: "Needs attention",
+      className: "border-amber-500/40 bg-amber-500/15 text-amber-200",
+    };
+  }
+  if (
+    (gate.type === "noul" && gate.probability < 0.7) ||
+    (gate.type === "score" && (gate.score ?? 3) < 2.5)
+  ) {
+    return {
+      label: "Borderline pass",
+      className: "border-zinc-600 bg-zinc-800 text-zinc-200",
+    };
+  }
+  return {
+    label: "Pass",
+    className: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
+  };
+}
+
+function formatPlainEnglishGateReason(reason: string): string {
+  return reason
+    .replace(/^Score\s+\d+(?:\.\d+)?\/3\s+[—-]\s*/i, "")
+    .replace(/\s*\(\d+% compliant(?:,\s*\d+% conf)?\)\s*$/i, "")
+    .trim();
+}
+
+function formatPlainEnglishRemainingIssue(issue: string): string {
+  const focusTrapMatch = issue.match(/^focus-trap:\s*(.+)$/i);
+  if (focusTrapMatch) {
+    const detail = focusTrapMatch[1].toLowerCase();
+    if (detail.includes("escape")) return "popup still traps keyboard focus";
+    if (detail.includes("close")) return "popup close button is not keyboard accessible";
+    return "keyboard trap inside popup";
+  }
+  const axeId = issue.replace(/\s*\(\d+\s*node.*?\)\s*$/i, "").trim();
+  const mapped = PLAIN_ENGLISH_VIOLATION_MAP[axeId];
+  if (mapped) return mapped.title.toLowerCase();
+  return issue;
+}
+
 export function SensePatchStudio() {
   const defaultPreset = useMemo(
     () => getPresetById(DEFAULT_PRESET_ID) ?? PRESETS[0],
@@ -299,60 +446,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   title: string;
   explanation: string;
 } {
-  const map: Record<string, { title: string; explanation: string }> = {
-    "button-name": {
-      title: "Button has no spoken name",
-      explanation:
-        "This button has no text or label, so a screen reader just says 'button' without telling the user what it does.",
-    },
-    "color-contrast": {
-      title: "Text is too faint to read",
-      explanation:
-        "The text color blends too closely into its background, making it hard to read for low-vision users or in bright light.",
-    },
-    "html-has-lang": {
-      title: "Page language is missing",
-      explanation:
-        "Without a language tag (like lang=\"en\"), screen readers may pronounce words using the wrong accent and rules.",
-    },
-    label: {
-      title: "Form field has no clear label",
-      explanation:
-        "Placeholder text disappears as soon as you type. Add a real label so assistive tools announce what to enter.",
-    },
-    "image-alt": {
-      title: "Image has no useful description",
-      explanation:
-        "People who cannot see the page rely on alt text to understand what informative images show.",
-    },
-    "document-title": {
-      title: "Page tab title is missing",
-      explanation:
-        "Screen readers announce the page title first so users know which tab or page they landed on.",
-    },
-    "landmark-one-main": {
-      title: "Main content area is not marked",
-      explanation:
-        "Wrapping primary content in a <main> tag lets keyboard and screen-reader users jump straight past repeated headers.",
-    },
-    "page-has-heading-one": {
-      title: "Page has no main heading",
-      explanation:
-        "Adding one clear <h1> heading gives screen-reader users an instant summary of what the page is about.",
-    },
-    region: {
-      title: "Some content sits outside page landmarks",
-      explanation:
-        "Grouping content inside <header>, <main>, or <footer> helps users skip between sections quickly.",
-    },
-    "link-name": {
-      title: "Link has no descriptive name",
-      explanation:
-        "Screen-reader users often browse a list of links alone, so vague or empty links give no clue where they go.",
-    },
-  };
   return (
-    map[v.id] ?? {
+    PLAIN_ENGLISH_VIOLATION_MAP[v.id] ?? {
       title: v.help || v.id,
       explanation:
         v.description ||
@@ -413,6 +508,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   // Refs
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const telemetryContainerRef = useRef<HTMLDivElement | null>(null);
+  const telemetryButtonRef = useRef<HTMLButtonElement | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
   const pendingAuditResolverRef = useRef<
     ((result: DeterministicAuditResult) => void) | null
@@ -528,6 +625,31 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showSurfacesModal]);
 
+  // Close telemetry popover on Escape or outside click
+  useEffect(() => {
+    if (!showTelemetryPopover) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowTelemetryPopover(false);
+        telemetryButtonRef.current?.focus();
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        telemetryContainerRef.current &&
+        !telemetryContainerRef.current.contains(e.target as Node)
+      ) {
+        setShowTelemetryPopover(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [showTelemetryPopover]);
+
   const handleCopySurface = async (key: string, value: string) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -601,7 +723,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         setIsAuditingSemantic(false);
       }
     },
-    [apiConfigured, audioMuted]
+    [apiConfigured]
   );
 
   // Speak a screen-reader announcement via /api/screen-reader-tts with instant Web Speech fallback
@@ -983,18 +1105,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             }
           }
 
-          const semanticFailCount =
-            nextSemantic && nextSemantic.configured
-              ? nextSemantic.failingGateIds.length
-              : 0;
-
+          const reviewCount = countNeedsHumanReview(
+            workingHtml,
+            turnData.needsHumanReview
+          );
           turnData.status = "verified";
           collectedTurns.push(turnData);
           setPatchTurns([...collectedTurns]);
           setCompileStatusMessage(
-            nextSemantic && nextSemantic.configured
-              ? `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe violations, 0 focus traps, ${semanticFailCount} human-level note${semanticFailCount === 1 ? "" : "s"}.`
-              : `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe violations, 0 focus traps.`
+            reviewCount > 0
+              ? `Barriers fixed in ${turn} step${turn > 1 ? "s" : ""}, ${reviewCount} item${reviewCount === 1 ? "" : "s"} need${reviewCount === 1 ? "s" : ""} review.`
+              : `Verified in ${turn} step${turn > 1 ? "s" : ""} — 0 code issues, 0 keyboard traps.`
           );
           break;
         }
@@ -1120,6 +1241,10 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     : null;
   const passesCount = auditResult?.passesCount ?? 0;
   const latestTurn = patchTurns[patchTurns.length - 1];
+  const pendingReviewCount = countNeedsHumanReview(
+    currentHtml,
+    latestTurn?.needsHumanReview
+  );
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#09090b] text-zinc-100">
@@ -1151,10 +1276,10 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             </svg>
           </div>
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold tracking-tight text-zinc-100">
+            <h1 className="truncate text-base font-semibold tracking-tight text-zinc-100">
               SensePatch
             </h1>
-            <p className="truncate font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+            <p className="truncate font-mono text-xs uppercase tracking-wider text-zinc-300">
               Live Accessibility Compiler
             </p>
           </div>
@@ -1203,62 +1328,52 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         </nav>
 
         {/* Right: Integrations Modal Button + Telemetry Pill */}
-        <div className="relative flex shrink-0 items-center gap-2">
+        <div
+          ref={telemetryContainerRef}
+          className="relative flex shrink-0 items-center gap-2"
+        >
           <button
             type="button"
             onClick={() => setShowSurfacesModal(true)}
             aria-label="Open Extension, CLI, and MCP integrations"
-            className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-[#18181b] px-2.5 py-1 font-mono text-[11px] text-zinc-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-300 sm:flex"
+            className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-[#18181b] px-3 py-1 font-mono text-xs text-zinc-200 transition-colors hover:border-emerald-500/50 hover:text-emerald-300 sm:flex"
           >
-            <Terminal className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+            <Terminal className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
             <span>Ext · CLI · MCP</span>
           </button>
 
           <button
+            ref={telemetryButtonRef}
             type="button"
             onClick={() => setShowTelemetryPopover((v) => !v)}
             aria-expanded={showTelemetryPopover}
             aria-label="Runtime telemetry details"
-            className="flex items-center gap-2 rounded-full border border-zinc-800 bg-[#18181b] px-3 py-1 font-mono text-[11px] text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100"
+            className="flex items-center gap-2 rounded-full border border-zinc-800 bg-[#18181b] px-3 py-1 font-mono text-xs text-zinc-200 transition-colors hover:border-zinc-700 hover:text-zinc-100"
           >
             {apiConfigured === null ? (
               <>
-                <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                <span className="h-2 w-2 rounded-full bg-zinc-400" />
                 <span>Checking API</span>
               </>
             ) : !apiConfigured ? (
               <>
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
                 <span className="text-amber-300">
-                  Local Mode (no API key)
+                  Local Mode
                 </span>
               </>
             ) : (
               <>
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                <span className="tabular-nums">
-                  {telemetry.auditMs !== null
-                    ? `${Math.round(telemetry.auditMs)}ms`
-                    : "—ms"}
-                </span>
-                {telemetry.decisionOutputTokens !== null && (
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                    Decision 2: {telemetry.decisionOutputTokens} out tok
-                  </span>
-                )}
-                {lastPatchOutputTokens !== null && (
-                  <span className="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-200 xl:inline">
-                    Patch: {lastPatchOutputTokens} tok
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                <span className="font-medium text-emerald-300">Live AI</span>
+                {telemetry.auditMs !== null && (
+                  <span className="tabular-nums text-zinc-300">
+                    {Math.round(telemetry.auditMs)}ms
                   </span>
                 )}
                 {telemetry.cacheHit && (
-                  <span className="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300 sm:inline">
-                    cache hit
-                  </span>
-                )}
-                {telemetry.fallbackTier && (
-                  <span className="hidden rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300 lg:inline">
-                    {telemetry.fallbackTier}
+                  <span className="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-xs text-sky-200 sm:inline">
+                    cached
                   </span>
                 )}
               </>
@@ -1269,70 +1384,79 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             <div
               role="region"
               aria-label="Runtime telemetry breakdown"
-              className="absolute right-0 top-10 z-50 w-72 rounded-lg border border-zinc-800 bg-[#111113] p-3 text-xs shadow-2xl"
+              className="absolute right-0 top-11 z-50 w-80 rounded-lg border border-zinc-800 bg-[#111113] p-3.5 text-xs shadow-2xl"
             >
-              <div className="mb-2 flex items-center justify-between border-b border-zinc-800 pb-2">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+              <div className="mb-2.5 flex items-center justify-between border-b border-zinc-800 pb-2">
+                <span className="font-mono text-xs uppercase tracking-wider text-zinc-300">
                   Runtime Telemetry
                 </span>
                 <button
                   type="button"
-                  onClick={() => setShowTelemetryPopover(false)}
+                  onClick={() => {
+                    setShowTelemetryPopover(false);
+                    telemetryButtonRef.current?.focus();
+                  }}
                   aria-label="Close telemetry details"
-                  className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                  className="rounded p-1 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-              <dl className="space-y-1.5 font-mono text-[11px]">
-                <div className="flex justify-between">
-                  <dt className="text-zinc-500">Mode</dt>
-                  <dd className="text-zinc-200">
+              <dl className="space-y-1.5 font-mono text-xs">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">Mode</dt>
+                  <dd className="text-zinc-100">
                     {apiConfigured ? telemetry.decisionMode : "local-only"}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-zinc-500">Audit Latency</dt>
-                  <dd className="tabular-nums text-zinc-200">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">Audit Latency</dt>
+                  <dd className="tabular-nums text-zinc-100">
                     {telemetry.auditMs !== null
                       ? `${Math.round(telemetry.auditMs)} ms`
                       : "pending"}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-zinc-500">Decision Model</dt>
-                  <dd className="text-zinc-200">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">Decision Model</dt>
+                  <dd className="text-zinc-100">
                     {telemetry.decisionModel ?? "—"}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-zinc-500">Decision Output Tok</dt>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">Decision Output Tok</dt>
                   <dd className="tabular-nums text-emerald-300">
                     {telemetry.decisionOutputTokens ?? "—"}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-zinc-500">Patch Model</dt>
-                  <dd className="text-zinc-200">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">Patch Model</dt>
+                  <dd className="text-zinc-100">
                     {telemetry.activePatchModel ?? "—"}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-zinc-500">TTS Engine</dt>
-                  <dd className="text-zinc-200">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">Patch Output Tok</dt>
+                  <dd className="tabular-nums text-sky-200">
+                    {lastPatchOutputTokens ?? "—"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">TTS Engine</dt>
+                  <dd className="text-zinc-100">
                     {lastTtsModel ??
                       (ttsStatus === "web-speech" ? "web-speech" : "—")}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-zinc-500">Cache</dt>
-                  <dd className="text-zinc-200">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">Cache</dt>
+                  <dd className="text-zinc-100">
                     {telemetry.cacheHit ? "hit" : "miss"}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-zinc-500">Fallback Tier</dt>
-                  <dd className="text-zinc-200">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-zinc-400">Fallback Tier</dt>
+                  <dd className="text-zinc-100">
                     {telemetry.fallbackTier ?? "none"}
                   </dd>
                 </div>
@@ -1343,13 +1467,13 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       </header>
 
       {/* Plain-English Value Banner */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d0d10] px-4 py-1.5 text-xs text-zinc-200">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d0d10] px-4 py-2 text-sm text-zinc-100">
         <p>
           <span className="font-semibold text-emerald-300">SensePatch:</span>{" "}
           See and hear how disabled users experience this page, then fix every
           barrier in one click.
         </p>
-        <span className="hidden font-mono text-[11px] text-zinc-400 md:inline">
+        <span className="hidden font-mono text-xs text-zinc-300 md:inline">
           1. Experience Barrier → 2. Compile Verified Patch → 3. Export .diff
         </span>
       </div>
@@ -1405,15 +1529,15 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     key={lens.id}
                     type="button"
                     onClick={() => handleSelectLens(lens.id)}
-                    title={lens.label}
+                    aria-label={lens.label}
                     aria-pressed={active}
-                    className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                    className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
                       active
                         ? "bg-zinc-800 text-zinc-100"
-                        : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                        : "text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
                     }`}
                   >
-                    <Icon className="h-3 w-3" aria-hidden="true" />
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                     <span className="hidden xl:inline">{lens.label}</span>
                     <span className="xl:hidden">{lens.shortLabel}</span>
                   </button>
@@ -1421,8 +1545,48 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               })}
             </div>
 
-            {/* Experience Barrier hero controls */}
+            {/* Always-visible Voice toggle + Experience Barrier hero controls */}
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={!audioMuted}
+                onClick={() => {
+                  const nextMuted = !audioMuted;
+                  setAudioMuted(nextMuted);
+                  if (nextMuted) {
+                    if (audioRef.current) {
+                      audioRef.current.pause();
+                      audioRef.current = null;
+                    }
+                    if (
+                      typeof window !== "undefined" &&
+                      "speechSynthesis" in window
+                    ) {
+                      window.speechSynthesis.cancel();
+                    }
+                  } else if (focusStep?.node?.announcement) {
+                    void speakAnnouncement(focusStep.node.announcement);
+                  }
+                }}
+                className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  audioMuted
+                    ? "border-zinc-700 bg-[#18181b] text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+                    : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                }`}
+              >
+                {audioMuted ? (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                    Voice off
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Voice on
+                  </>
+                )}
+              </button>
+
               {!isExperiencing ? (
                 <button
                   type="button"
@@ -1438,18 +1602,18 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <button
                     type="button"
                     onClick={handleExperienceBarrier}
-                    className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/25"
+                    className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/25"
                   >
-                    <StepForward className="h-3 w-3" aria-hidden="true" />
+                    <StepForward className="h-3.5 w-3.5" aria-hidden="true" />
                     Next Focus
                   </button>
                   <button
                     type="button"
                     onClick={handleStopExperience}
                     aria-label="Stop Experience Barrier mode"
-                    className="flex items-center gap-1 rounded-md border border-zinc-700 bg-[#18181b] px-2 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+                    className="flex items-center gap-1 rounded-md border border-zinc-700 bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
                   >
-                    <Square className="h-3 w-3" aria-hidden="true" />
+                    <Square className="h-3.5 w-3.5" aria-hidden="true" />
                     Stop
                   </button>
                 </>
@@ -1459,7 +1623,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
           {/* Active vision lens explanation */}
           {LENS_CAPTIONS[visionLens] && (
-            <div className="shrink-0 border-b border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs text-zinc-200">
+            <div className="shrink-0 border-b border-zinc-800 bg-zinc-900/90 px-3 py-2 text-sm text-zinc-100">
               {LENS_CAPTIONS[visionLens]}
             </div>
           )}
@@ -1469,67 +1633,36 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             <div
               role="status"
               aria-live="polite"
-              className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-500/25 bg-emerald-950/30 px-3 py-2 text-xs"
+              className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-500/25 bg-emerald-950/30 px-3 py-2 text-sm"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <Volume2
-                  className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+                  className="h-4 w-4 shrink-0 text-emerald-400"
                   aria-hidden="true"
                 />
-                <span className="truncate font-mono text-zinc-100">
+                <span className="truncate font-mono text-xs text-zinc-100">
                   {focusStep.node.announcement}
                 </span>
                 {focusStep.node.isNameless && (
-                  <span className="shrink-0 rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-300">
-                    NAMELESS
+                  <span className="shrink-0 rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-rose-200">
+                    No label
                   </span>
                 )}
                 {focusStep.node.isAmbiguousLink && (
-                  <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-                    AMBIGUOUS
+                  <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-amber-200">
+                    Vague link
                   </span>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-zinc-200">
+              <div className="flex shrink-0 items-center gap-2 font-mono text-xs text-zinc-200">
+                {showTechnicalDetails && (
+                  <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
+                    {ttsStatus === "gemini" ? "Gemini TTS" : "Web Speech"}
+                  </span>
+                )}
                 <span className="tabular-nums">
                   {focusStep.index + 1}/{focusStep.total}
                 </span>
-                <button
-                  type="button"
-                  aria-pressed={!audioMuted}
-                  onClick={() => {
-                    const nextMuted = !audioMuted;
-                    setAudioMuted(nextMuted);
-                    if (nextMuted) {
-                      if (audioRef.current) {
-                        audioRef.current.pause();
-                        audioRef.current = null;
-                      }
-                      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-                        window.speechSynthesis.cancel();
-                      }
-                    } else if (focusStep?.node?.announcement) {
-                      void speakAnnouncement(focusStep.node.announcement);
-                    }
-                  }}
-                  className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                    audioMuted
-                      ? "border-zinc-600 bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
-                      : "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
-                  }`}
-                >
-                  {audioMuted ? (
-                    <>
-                      <VolumeX className="h-3 w-3" aria-hidden="true" />
-                      Voice off
-                    </>
-                  ) : (
-                    <>
-                      <Volume2 className="h-3 w-3" aria-hidden="true" />
-                      {ttsStatus === "gemini" ? "Gemini TTS" : "Web Speech"}
-                    </>
-                  )}
-                </button>
               </div>
             </div>
           )}
@@ -1544,8 +1677,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <span className="h-2 w-2 rounded-full bg-zinc-700" />
                   <span className="h-2 w-2 rounded-full bg-zinc-700" />
                 </div>
-                <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-400">
-                  <Lock className="h-2.5 w-2.5 text-zinc-500" aria-hidden="true" />
+                <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-300">
+                  <Lock className="h-3 w-3 text-zinc-400" aria-hidden="true" />
                   <span>
                     sandbox://
                     {activePresetId === "custom"
@@ -1553,27 +1686,31 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                       : activePresetId}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                <div className="flex items-center gap-1.5 font-mono text-xs">
                   {axeStatus === "loading" && (
                     <span className="flex items-center gap-1 text-amber-300">
-                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                      loading axe
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      {showTechnicalDetails ? "loading axe" : "Loading audit"}
                     </span>
                   )}
                   {axeStatus === "ready" && (
-                    <span className="text-emerald-400">axe ready</span>
+                    <span className="text-emerald-300">
+                      {showTechnicalDetails ? "axe ready" : "Audit ready"}
+                    </span>
                   )}
                   {axeStatus === "error" && (
-                    <span className="text-rose-400">axe error</span>
+                    <span className="text-rose-300">
+                      {showTechnicalDetails ? "axe error" : "Audit error"}
+                    </span>
                   )}
                 </div>
               </div>
 
               {axeStatus === "loading" ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-[#111113] text-zinc-400">
+                <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-[#111113] text-zinc-300">
                   <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
                   <span className="font-mono text-xs">
-                    Loading local /axe.min.js engine...
+                    Loading local accessibility engine...
                   </span>
                 </div>
               ) : axeStatus === "error" ? (
@@ -1582,7 +1719,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <p className="text-sm font-medium">
                     Failed to load local /axe.min.js
                   </p>
-                  <p className="max-w-xs text-xs text-zinc-400">
+                  <p className="max-w-xs text-xs text-zinc-300">
                     Ensure axe.min.js is present in public/ and reload the
                     studio.
                   </p>
@@ -1592,7 +1729,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   ref={iframeRef}
                   sandbox="allow-scripts"
                   srcDoc={srcdoc}
-                  title="SensePatch Live Preview"
+                  aria-label="SensePatch Live Preview"
                   className="h-full w-full flex-1 border-0 bg-white"
                 />
               )}
@@ -1608,8 +1745,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           {/* Compact counts strip */}
           <div className="grid shrink-0 grid-cols-4 border-b border-zinc-800 bg-[#111113]">
             <div className="border-r border-zinc-800 px-3 py-2.5">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                Violations
+              <p className="font-mono text-xs uppercase tracking-wider text-zinc-300">
+                Code Issues
               </p>
               <p
                 className={`mt-0.5 font-mono text-lg font-semibold tabular-nums ${
@@ -1620,8 +1757,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               </p>
             </div>
             <div className="border-r border-zinc-800 px-3 py-2.5">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                Focus Traps
+              <p className="font-mono text-xs uppercase tracking-wider text-zinc-300">
+                Keyboard Traps
               </p>
               <p
                 className={`mt-0.5 font-mono text-lg font-semibold tabular-nums ${
@@ -1632,8 +1769,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               </p>
             </div>
             <div className="border-r border-zinc-800 px-3 py-2.5">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                Semantic
+              <p className="font-mono text-xs uppercase tracking-wider text-zinc-300">
+                Human Checks
               </p>
               <p className="mt-0.5 flex items-baseline gap-1 font-mono text-lg font-semibold tabular-nums text-zinc-200">
                 {isAuditingSemantic ? (
@@ -1649,17 +1786,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     {failingGatesCount}
                   </span>
                 ) : (
-                  <span className="text-zinc-500">—</span>
+                  <span className="text-zinc-400">—</span>
                 )}
                 {failingGatesCount !== null && !isAuditingSemantic && (
-                  <span className="text-[10px] font-normal text-zinc-500">
-                    fail
+                  <span className="text-xs font-normal text-zinc-300">
+                    flagged
                   </span>
                 )}
               </p>
             </div>
             <div className="px-3 py-2.5">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+              <p className="font-mono text-xs uppercase tracking-wider text-zinc-300">
                 Passing
               </p>
               <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-emerald-400">
@@ -1679,7 +1816,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 <span className="font-semibold text-amber-300">
                   Local Mode:
                 </span>{" "}
-                No <code className="font-mono text-[11px]">GEMINI_API_KEY</code>{" "}
+                No <code className="font-mono text-xs">GEMINI_API_KEY</code>{" "}
                 configured on the server. Deterministic{" "}
                 <span className="font-medium">axe-core</span> auditing, modal
                 focus-trap probing, and Web Speech barrier playback remain 100%
@@ -1689,17 +1826,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           )}
 
           {/* Primary Action Bar: Compile Verified Patch */}
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 bg-[#111113]/60 px-3 py-2">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 bg-[#111113]/60 px-3 py-2.5">
             <div className="min-w-0">
               {compileStatusMessage ? (
-                <p className="truncate font-mono text-[11px] text-zinc-300">
+                <p className="truncate font-mono text-xs text-zinc-200">
                   {compileStatusMessage}
                 </p>
               ) : (
-                <p className="truncate text-xs text-zinc-400">
+                <p className="truncate text-xs text-zinc-300">
                   {violationsCount === 0 && focusTrapsCount === 0 && auditResult
-                    ? "No deterministic barriers detected in current document."
-                    : "Closed-loop Turn 1–3 compiler with live iframe re-audit."}
+                    ? "No code barriers found in this page."
+                    : "Fixes code barriers automatically and re-tests in the live preview."}
                 </p>
               )}
             </div>
@@ -1736,82 +1873,122 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
           {/* Live Compiler Turn Trace */}
           {patchTurns.length > 0 && (
-            <div className="shrink-0 space-y-1.5 border-b border-zinc-800 bg-[#0c0c0e] px-3 py-2">
-              {patchTurns.map((turn) => (
-                <div
-                  key={`${turn.turn}-${turn.interactionId ?? turn.model}`}
-                  className="flex items-start justify-between gap-3 rounded border border-zinc-800/80 bg-[#111113] px-2.5 py-1.5 text-[11px]"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono font-semibold text-zinc-200">
-                        Turn {turn.turn}
-                      </span>
-                      <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                        {turn.model}
-                      </span>
-                      {turn.fallbackTier && (
-                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                          fallback: {turn.fallbackTier}
+            <div className="shrink-0 space-y-2 border-b border-zinc-800 bg-[#0c0c0e] px-3 py-2.5">
+              {patchTurns.map((turn) => {
+                const turnReviewCount = countNeedsHumanReview(
+                  turn.patchedHtml,
+                  turn.needsHumanReview
+                );
+                const isVerifiedWithReview =
+                  turn.status === "verified" && turnReviewCount > 0;
+                const statusBadgeLabel =
+                  turn.status === "verified"
+                    ? isVerifiedWithReview
+                      ? `Barriers fixed, ${turnReviewCount} need${turnReviewCount === 1 ? "s" : ""} review`
+                      : "Verified"
+                    : turn.status === "needs_repair"
+                    ? showTechnicalDetails
+                      ? "needs_repair"
+                      : "Retrying fix"
+                    : turn.status === "unconfigured"
+                    ? "Local mode"
+                    : turn.status === "failed"
+                    ? "Failed"
+                    : turn.status;
+                const statusBadgeClass =
+                  turn.status === "verified" && !isVerifiedWithReview
+                    ? "bg-emerald-500/15 text-emerald-200 border border-emerald-500/35"
+                    : isVerifiedWithReview || turn.status === "needs_repair"
+                    ? "bg-amber-500/15 text-amber-200 border border-amber-500/35"
+                    : turn.status === "unconfigured"
+                    ? "bg-zinc-800 text-zinc-300 border border-zinc-700"
+                    : "bg-rose-500/15 text-rose-200 border border-rose-500/35";
+                const afterViolations =
+                  turn.deterministicAfter?.violationCount ?? 0;
+                const afterTraps = turn.deterministicAfter?.focusTrapCount ?? 0;
+                const plainRemainingSummary =
+                  afterViolations === 0 && afterTraps === 0
+                    ? "0 barriers left"
+                    : `${afterViolations} ${afterViolations === 1 ? "issue" : "issues"}, ${afterTraps} ${afterTraps === 1 ? "trap" : "traps"} left`;
+
+                return (
+                  <div
+                    key={`${turn.turn}-${turn.interactionId ?? turn.model}`}
+                    className="flex items-start justify-between gap-3 rounded border border-zinc-800/80 bg-[#111113] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono font-semibold text-zinc-100">
+                          {showTechnicalDetails ? `Turn ${turn.turn}` : `Step ${turn.turn}`}
                         </span>
-                      )}
-                      <span
-                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
-                          turn.status === "verified"
-                            ? "bg-emerald-500/15 text-emerald-300"
-                            : turn.status === "needs_repair"
-                            ? "bg-amber-500/15 text-amber-300"
-                            : turn.status === "unconfigured"
-                            ? "bg-zinc-800 text-zinc-400"
-                            : "bg-rose-500/15 text-rose-300"
-                        }`}
-                      >
-                        {turn.status}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-zinc-300">
-                      {turn.status === "needs_repair" ? (
-                        <>
-                          <span className="font-medium text-zinc-400">
-                            Model claimed:{" "}
+                        {showTechnicalDetails && (
+                          <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-200">
+                            {turn.model}
                           </span>
-                          {turn.summary}
-                        </>
-                      ) : (
-                        turn.summary
-                      )}
-                    </p>
-                    {turn.status === "needs_repair" &&
-                      turn.deterministicAfter?.remainingIssues &&
-                      turn.deterministicAfter.remainingIssues.length > 0 && (
-                        <p className="mt-1 text-[11px] font-medium text-amber-300">
-                          Browser re-audit still found:{" "}
-                          {turn.deterministicAfter.remainingIssues.join(", ")}
-                        </p>
-                      )}
-                  </div>
-                  <div className="shrink-0 text-right font-mono text-[10px] text-zinc-500">
-                    <div className="tabular-nums">{turn.latencyMs}ms</div>
-                    {turn.deterministicAfter && (
-                      <div
-                        className={
-                          turn.deterministicAfter.violationCount === 0 &&
-                          turn.deterministicAfter.focusTrapCount === 0
-                            ? "text-emerald-400"
-                            : "text-amber-400"
-                        }
-                      >
-                        {turn.deterministicAfter.violationCount}v /{" "}
-                        {turn.deterministicAfter.focusTrapCount}t
+                        )}
+                        {showTechnicalDetails && turn.fallbackTier && (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs text-amber-200">
+                            fallback: {turn.fallbackTier}
+                          </span>
+                        )}
+                        <span
+                          className={`rounded px-2 py-0.5 font-mono text-xs font-medium ${statusBadgeClass}`}
+                        >
+                          {statusBadgeLabel}
+                        </span>
                       </div>
-                    )}
+                      <p className="mt-1 text-[13px] leading-relaxed text-zinc-200">
+                        {turn.status === "needs_repair" ? (
+                          <>
+                            <span className="font-medium text-zinc-300">
+                              Model claimed:{" "}
+                            </span>
+                            {turn.summary}
+                          </>
+                        ) : (
+                          turn.summary
+                        )}
+                      </p>
+                      {turn.status === "needs_repair" &&
+                        turn.deterministicAfter?.remainingIssues &&
+                        turn.deterministicAfter.remainingIssues.length > 0 && (
+                          <p className="mt-1 text-xs font-medium text-amber-200">
+                            Browser re-audit still found:{" "}
+                            {showTechnicalDetails
+                              ? turn.deterministicAfter.remainingIssues.join(", ")
+                              : turn.deterministicAfter.remainingIssues
+                                  .map(formatPlainEnglishRemainingIssue)
+                                  .join(", ")}
+                          </p>
+                        )}
+                    </div>
+                    <div className="shrink-0 text-right font-mono text-xs text-zinc-300">
+                      <div className="tabular-nums">
+                        {showTechnicalDetails
+                          ? `${turn.latencyMs}ms`
+                          : `${(turn.latencyMs / 1000).toFixed(1)}s`}
+                      </div>
+                      {turn.deterministicAfter && (
+                        <div
+                          className={
+                            afterViolations === 0 && afterTraps === 0
+                              ? "text-emerald-300"
+                              : "text-amber-300"
+                          }
+                        >
+                          {showTechnicalDetails
+                            ? `${afterViolations}v / ${afterTraps}t`
+                            : plainRemainingSummary}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {latestTurn?.needsHumanReview &&
                 latestTurn.needsHumanReview.length > 0 && (
-                  <div className="rounded border border-amber-500/35 bg-amber-950/20 px-2.5 py-2 text-[11px]">
-                    <p className="font-semibold text-amber-300">
+                  <div className="rounded border border-amber-500/35 bg-amber-950/20 px-3 py-2 text-xs">
+                    <p className="font-semibold text-amber-200">
                       Needs human review ({latestTurn.needsHumanReview.length})
                     </p>
                     <ul className="mt-1 space-y-1 text-zinc-200">
@@ -1821,7 +1998,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                             {item.target}:
                           </span>{" "}
                           {item.suggestion}{" "}
-                          <span className="text-zinc-400">({item.reason})</span>
+                          <span className="text-zinc-300">({item.reason})</span>
                         </li>
                       ))}
                     </ul>
@@ -1832,9 +2009,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <button
                     type="button"
                     onClick={() => setActiveTab("diff")}
-                    className="font-mono text-[10px] text-emerald-400 hover:underline"
+                    className="font-mono text-xs text-emerald-300 hover:underline"
                   >
-                    Inspect verified diff &amp; certificate →
+                    {pendingReviewCount > 0
+                      ? "Inspect diff & items needing review →"
+                      : "Inspect verified diff & certificate →"}
                   </button>
                 </div>
               )}
@@ -1860,7 +2039,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   label: "Verified Diff & Export",
                   icon: FileDiff,
                 },
-                { id: "tree", label: "Compact A11y Tree", icon: Trees },
+                { id: "tree", label: "Accessibility Tree", icon: Trees },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -1918,7 +2097,30 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <>
                     {/* All-clear state */}
                     {auditResult.violations.length === 0 &&
-                      auditResult.focusTraps.length === 0 && (
+                      auditResult.focusTraps.length === 0 &&
+                      (pendingReviewCount > 0 ? (
+                        <div className="flex items-start gap-3 rounded-lg border border-amber-500/35 bg-amber-950/20 p-3.5">
+                          <AlertTriangle
+                            className="mt-0.5 h-5 w-5 shrink-0 text-amber-300"
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <h2 className="text-sm font-semibold text-amber-200">
+                              Barriers fixed, {pendingReviewCount}{" "}
+                              {pendingReviewCount === 1 ? "item needs" : "items need"}{" "}
+                              review
+                            </h2>
+                            <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-200">
+                              All {auditResult.passesCount} automated checks pass
+                              and no keyboard traps remain. Replace the{" "}
+                              <span className="font-mono text-amber-200">
+                                [Needs human review]
+                              </span>{" "}
+                              placeholders before shipping.
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
                         <div className="flex items-start gap-3 rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-3.5">
                           <ShieldCheck
                             className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400"
@@ -1926,72 +2128,85 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                           />
                           <div>
                             <h2 className="text-sm font-semibold text-emerald-300">
-                              0 Deterministic Barriers Remaining
+                              {showTechnicalDetails
+                                ? "0 Deterministic Barriers Remaining"
+                                : "All automated checks passed"}
                             </h2>
-                            <p className="mt-0.5 text-xs text-zinc-400">
-                              All {auditResult.passesCount} active axe-core
-                              rules passed and no modal keyboard focus traps
-                              were detected.
+                            <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-200">
+                              All {auditResult.passesCount}{" "}
+                              {showTechnicalDetails ? "active axe-core" : "automated"}{" "}
+                              rules passed and no keyboard traps were detected.
                             </p>
                           </div>
                         </div>
-                      )}
+                      ))}
 
                     {/* Focus Traps Section */}
                     {auditResult.focusTraps.length > 0 && (
                       <div>
-                        <h2 className="mb-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-amber-400">
-                          <Zap className="h-3 w-3" aria-hidden="true" />
-                          Modal Focus Traps ({auditResult.focusTraps.length})
+                        <h2 className="mb-2 flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-amber-300">
+                          <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                          {showTechnicalDetails
+                            ? `Modal Focus Traps (${auditResult.focusTraps.length})`
+                            : `Keyboard Traps (${auditResult.focusTraps.length})`}
                         </h2>
                         <div className="space-y-2">
                           {auditResult.focusTraps.map(
-                            (trap: FocusTrapFinding) => (
-                              <button
-                                key={trap.id}
-                                type="button"
-                                onClick={() =>
-                                  handleHighlightSelector(trap.selector)
-                                }
-                                className={`w-full rounded-lg border p-3 text-left transition-colors ${
-                                  selectedSelector === trap.selector
-                                    ? "border-amber-500/60 bg-amber-950/25"
-                                    : "border-zinc-800 bg-[#111113] hover:border-amber-500/40"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-semibold text-zinc-100">
-                                    {trap.title}
-                                  </span>
-                                  <span className="rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] uppercase text-amber-300">
-                                    {trap.severity}
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                                  {trap.description}
-                                </p>
-                                <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px]">
-                                  <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-400">
-                                    {trap.selector}
-                                  </span>
-                                  {trap.blocksEscape && (
-                                    <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-300">
-                                      blocks Escape
+                            (trap: FocusTrapFinding) => {
+                              const plainTrap = getPlainEnglishFocusTrap(trap);
+                              return (
+                                <button
+                                  key={trap.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleHighlightSelector(trap.selector)
+                                  }
+                                  className={`w-full rounded-lg border p-3.5 text-left transition-colors ${
+                                    selectedSelector === trap.selector
+                                      ? "border-amber-500/60 bg-amber-950/25"
+                                      : "border-zinc-800 bg-[#111113] hover:border-amber-500/40"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-sm font-semibold text-zinc-100">
+                                      {showTechnicalDetails
+                                        ? trap.title
+                                        : plainTrap.title}
                                     </span>
-                                  )}
-                                  {trap.blocksTabEscape && (
-                                    <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-300">
-                                      blocks Tab exit
+                                    <span className="rounded border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 font-mono text-xs uppercase text-amber-200">
+                                      {trap.severity}
                                     </span>
+                                  </div>
+                                  <p className="mt-1.5 text-sm leading-relaxed text-zinc-200">
+                                    {showTechnicalDetails
+                                      ? trap.description
+                                      : plainTrap.explanation}
+                                  </p>
+                                  {showTechnicalDetails && (
+                                    <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-xs">
+                                      <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
+                                        {trap.selector}
+                                      </span>
+                                      {trap.blocksEscape && (
+                                        <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-200">
+                                          blocks Escape
+                                        </span>
+                                      )}
+                                      {trap.blocksTabEscape && (
+                                        <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-200">
+                                          blocks Tab exit
+                                        </span>
+                                      )}
+                                      {!trap.hasFocusableClose && (
+                                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-200">
+                                          non-focusable close
+                                        </span>
+                                      )}
+                                    </div>
                                   )}
-                                  {!trap.hasFocusableClose && (
-                                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">
-                                      non-focusable close
-                                    </span>
-                                  )}
-                                </div>
-                              </button>
-                            )
+                                </button>
+                              );
+                            }
                           )}
                         </div>
                       </div>
@@ -2000,9 +2215,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     {/* axe-core Violations */}
                     {auditResult.violations.length > 0 && (
                       <div>
-                        <h2 className="mb-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-rose-400">
-                          <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                          axe-core Violations ({auditResult.violations.length})
+                        <h2 className="mb-2 flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-rose-300">
+                          <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                          {showTechnicalDetails
+                            ? `axe-core Violations (${auditResult.violations.length})`
+                            : `Accessibility Issues (${auditResult.violations.length})`}
                         </h2>
                         <div className="space-y-2">
                           {auditResult.violations.map((v: AxeViolationItem) => {
@@ -2016,7 +2233,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                                 onClick={() =>
                                   handleHighlightSelector(primarySelector)
                                 }
-                                className={`w-full rounded-lg border p-3 text-left transition-colors ${
+                                className={`w-full rounded-lg border p-3.5 text-left transition-colors ${
                                   selectedSelector === primarySelector
                                     ? "border-rose-500/60 bg-rose-950/20"
                                     : "border-zinc-800 bg-[#111113] hover:border-zinc-700"
@@ -2025,22 +2242,22 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="text-xs font-semibold text-zinc-100">
+                                      <span className="text-sm font-semibold text-zinc-100">
                                         {showTechnicalDetails ? v.id : plain.title}
                                       </span>
                                       <span
-                                        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${impactBadgeClasses(
+                                        className={`rounded border px-2 py-0.5 font-mono text-xs uppercase ${impactBadgeClasses(
                                           v.impact
                                         )}`}
                                       >
                                         {v.impact ?? "minor"}
                                       </span>
                                     </div>
-                                    <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                                    <p className="mt-1.5 text-sm leading-relaxed text-zinc-200">
                                       {showTechnicalDetails ? v.help : plain.explanation}
                                     </p>
                                   </div>
-                                  <span className="shrink-0 font-mono text-[11px] text-zinc-400 tabular-nums">
+                                  <span className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums">
                                     {v.nodes.length}{" "}
                                     {v.nodes.length === 1 ? "place" : "places"}
                                   </span>
@@ -2048,18 +2265,18 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                                 {showTechnicalDetails && (
                                   <>
                                     {v.nodes[0]?.failureSummary && (
-                                      <p className="mt-2 line-clamp-2 font-mono text-[11px] leading-relaxed text-zinc-300">
+                                      <p className="mt-2 line-clamp-2 font-mono text-xs leading-relaxed text-zinc-300">
                                         {v.nodes[0].failureSummary}
                                       </p>
                                     )}
-                                    <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px]">
+                                    <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-xs">
                                       <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
                                         {primarySelector}
                                       </span>
                                       {v.tags.slice(0, 3).map((tag) => (
                                         <span
                                           key={tag}
-                                          className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-400"
+                                          className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300"
                                         >
                                           {tag}
                                         </span>
@@ -2077,8 +2294,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     {/* Decision 2 Semantic Gates (live only) */}
                     {semanticResult && semanticResult.configured && (
                       <div>
-                        <div className="mb-2 flex items-center justify-between">
-                          <h2 className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-zinc-300">
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-zinc-200">
                             <Sparkles
                               className="h-3.5 w-3.5 text-emerald-400"
                               aria-hidden="true"
@@ -2087,65 +2304,84 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                               ? `Decision 2 Semantic Gates (${semanticResult.gates.length})`
                               : `Human-Level Checks (${semanticResult.gates.length} applicable)`}
                           </h2>
-                          <span className="font-mono text-[11px] text-zinc-400">
+                          <span className="font-mono text-xs text-zinc-300">
                             {semanticResult.skippedGateCount && semanticResult.skippedGateCount > 0
-                              ? `${semanticResult.skippedGateCount} skipped (not applicable) · `
+                              ? `${semanticResult.skippedGateCount} skipped · `
                               : ""}
                             {showTechnicalDetails
                               ? `${semanticResult.mode} · ${semanticResult.latencyMs}ms · 0 out tok`
                               : `${semanticResult.latencyMs}ms`}
                           </span>
                         </div>
-                        {showTechnicalDetails && (
-                          <p className="mb-2 text-[11px] text-zinc-400">
-                            Decision 2 compliance confidence: 100% = clearly passes, under 50% = likely barrier.
-                          </p>
-                        )}
+                        <p className="mb-2.5 text-xs leading-relaxed text-zinc-300">
+                          {showTechnicalDetails
+                            ? "Pass threshold: ≥ 50% for yes/no checks (50–69% = borderline pass, ≥ 70% = strong pass) · ≥ 2.0/3 for rubric scores."
+                            : `Checks whether wording, visual cues, and layout make sense to real people (not just code rules).${
+                                pendingReviewCount > 0
+                                  ? " Placeholder copy waiting for review may keep some checks flagged until filled in."
+                                  : ""
+                              }`}
+                        </p>
                         <div className="space-y-1.5">
                           {semanticResult.gates
                             .slice()
                             .sort((a, b) => Number(a.passed) - Number(b.passed))
-                            .map((gate: SemanticGateItem) => (
-                              <div
-                                key={gate.id}
-                                className={`rounded-md border px-2.5 py-2 text-xs ${
-                                  gate.passed
-                                    ? "border-zinc-800/70 bg-[#111113]/60"
-                                    : "border-amber-500/30 bg-amber-950/15"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 items-center gap-1.5">
-                                    {gate.passed ? (
-                                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                    ) : (
-                                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                                    )}
-                                    <span className="truncate font-medium text-zinc-200">
-                                      {gate.label}
-                                    </span>
+                            .map((gate: SemanticGateItem) => {
+                              const statusBadge = getPlainEnglishGateStatus(gate);
+                              return (
+                                <div
+                                  key={gate.id}
+                                  className={`rounded-md border px-3 py-2.5 text-xs ${
+                                    gate.passed
+                                      ? "border-zinc-800/80 bg-[#111113]/60"
+                                      : "border-amber-500/35 bg-amber-950/15"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      {gate.passed ? (
+                                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                                      ) : (
+                                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+                                      )}
+                                      <span className="truncate text-[13px] font-medium text-zinc-100">
+                                        {gate.label}
+                                      </span>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs">
+                                      {showTechnicalDetails ? (
+                                        <>
+                                          <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
+                                            {gate.wcagCriterion}
+                                          </span>
+                                          <span className="tabular-nums text-zinc-200">
+                                            {gate.type === "score" &&
+                                            gate.score !== undefined
+                                              ? `${gate.score}/3`
+                                              : `${Math.round(
+                                                  gate.probability * 100
+                                                )}%`}
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <span
+                                          className={`rounded border px-2 py-0.5 font-sans text-xs font-medium ${statusBadge.className}`}
+                                        >
+                                          {statusBadge.label}
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
-                                  <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px]">
-                                    <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-400">
-                                      {gate.wcagCriterion}
-                                    </span>
-                                    <span className="tabular-nums text-zinc-300">
-                                      {gate.type === "score" &&
-                                      gate.score !== undefined
-                                        ? `${gate.score}/3`
-                                        : `${Math.round(
-                                            gate.probability * 100
-                                          )}%`}
-                                    </span>
-                                  </div>
+                                  {!gate.passed && gate.reason && (
+                                    <p className="mt-1 pl-6 text-[13px] leading-relaxed text-zinc-200">
+                                      {showTechnicalDetails
+                                        ? gate.reason
+                                        : formatPlainEnglishGateReason(gate.reason)}
+                                    </p>
+                                  )}
                                 </div>
-                                {!gate.passed && gate.reason && (
-                                  <p className="mt-1 pl-5 text-[11px] text-zinc-400">
-                                    {gate.reason}
-                                  </p>
-                                )}
-                              </div>
-                            ))}
+                              );
+                            })}
                         </div>
                       </div>
                     )}
@@ -2158,7 +2394,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             {activeTab === "source" && (
               <div className="flex h-full flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] text-zinc-400">
+                  <span className="font-mono text-xs text-zinc-300">
                     Editable source (400ms debounced live re-audit)
                   </span>
                   <div className="flex items-center gap-1.5">
@@ -2168,17 +2404,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                         setCustomHtmlInput(sourceDraft);
                         setShowCustomModal(true);
                       }}
-                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-xs text-zinc-200 hover:border-zinc-700 hover:text-zinc-100"
                     >
-                      <Upload className="h-3 w-3" aria-hidden="true" />
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                       Paste Custom
                     </button>
                     <button
                       type="button"
                       onClick={handleResetPreset}
-                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-xs text-zinc-200 hover:border-zinc-700 hover:text-zinc-100"
                     >
-                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                       Reset Preset
                     </button>
                   </div>
@@ -2198,14 +2434,14 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               <div className="flex h-full flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] text-zinc-400">
+                    <span className="font-mono text-xs text-zinc-300">
                       Unified Patch Diff
                     </span>
                     <span
-                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                      className={`rounded px-1.5 py-0.5 font-mono text-xs ${
                         diffHasChanges
                           ? "bg-emerald-500/15 text-emerald-300"
-                          : "bg-zinc-800 text-zinc-400"
+                          : "bg-zinc-800 text-zinc-300"
                       }`}
                     >
                       {diffHasChanges ? "modified" : "unchanged"}
@@ -2215,37 +2451,37 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     <button
                       type="button"
                       onClick={handleDownloadDiff}
-                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
+                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
                     >
-                      <Download className="h-3 w-3" aria-hidden="true" />
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       .diff
                     </button>
                     <button
                       type="button"
                       onClick={handleDownloadHtml}
-                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
+                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
                     >
-                      <Download className="h-3 w-3" aria-hidden="true" />
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       .html
                     </button>
                     <button
                       type="button"
                       onClick={handleDownloadCertificate}
-                      className="flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                      className="flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
                     >
-                      <FileJson className="h-3 w-3" aria-hidden="true" />
+                      <FileJson className="h-3.5 w-3.5" aria-hidden="true" />
                       Certificate .json
                     </button>
                   </div>
                 </div>
 
-                <div className="min-h-[300px] flex-1 overflow-auto rounded-lg border border-zinc-800 bg-[#111113] p-3 font-mono text-[11px] leading-relaxed">
+                <div className="min-h-[300px] flex-1 overflow-auto rounded-lg border border-zinc-800 bg-[#111113] p-3 font-mono text-xs leading-relaxed">
                   {diffHasChanges ? (
                     unifiedDiff.split("\n").map((line, i) => {
-                      let colorClass = "text-zinc-400";
+                      let colorClass = "text-zinc-300";
                       let bgClass = "";
                       if (line.startsWith("+++") || line.startsWith("---")) {
-                        colorClass = "text-zinc-500";
+                        colorClass = "text-zinc-400";
                       } else if (line.startsWith("@@")) {
                         colorClass = "text-sky-400";
                         bgClass = "bg-sky-950/20";
@@ -2266,7 +2502,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                       );
                     })
                   ) : (
-                    <div className="flex h-full flex-col items-center justify-center gap-2 py-12 text-center text-zinc-500">
+                    <div className="flex h-full flex-col items-center justify-center gap-2 py-12 text-center text-zinc-400">
                       <FileDiff className="h-6 w-6 opacity-50" />
                       <p className="text-xs">
                         No patch diff yet. Run{" "}
@@ -2290,11 +2526,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                       className="h-3.5 w-3.5 text-zinc-400"
                       aria-hidden="true"
                     />
-                    <span className="font-mono text-[11px] text-zinc-300">
+                    <span className="font-mono text-xs text-zinc-200">
                       Serialized Accessibility Tree
                     </span>
                     <span
-                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                      className={`rounded px-1.5 py-0.5 font-mono text-xs tabular-nums ${
                         (auditResult?.estimatedA11yTokens ?? 0) <= 270
                           ? "bg-emerald-500/15 text-emerald-300"
                           : "bg-amber-500/15 text-amber-300"
@@ -2307,7 +2543,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     type="button"
                     onClick={handleCopyTree}
                     disabled={!auditResult?.compactA11yTree}
-                    className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
+                    className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-xs text-zinc-200 hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
                   >
                     {copiedTree ? (
                       <>
@@ -2322,7 +2558,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     )}
                   </button>
                 </div>
-                <pre className="min-h-[300px] flex-1 overflow-auto rounded-lg border border-zinc-800 bg-[#111113] p-3 font-mono text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap">
+                <pre className="min-h-[300px] flex-1 overflow-auto rounded-lg border border-zinc-800 bg-[#111113] p-3 font-mono text-xs leading-relaxed text-zinc-200 whitespace-pre-wrap">
                   {auditResult?.compactA11yTree ||
                     "Waiting for deterministic audit to serialize compact tree..."}
                 </pre>
@@ -2349,7 +2585,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 >
                   Use SensePatch Everywhere
                 </h2>
-                <p className="mt-0.5 text-[11px] text-zinc-400">
+                <p className="mt-0.5 text-xs text-zinc-300">
                   4 surfaces powered by one live Cloudflare Worker (Gemini Decision 2 + Helium + 3.8 Flash TTS).
                 </p>
               </div>
@@ -2368,11 +2604,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <span className="text-xs font-semibold text-emerald-300">
                     1. Web Studio
                   </span>
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-xs text-emerald-300">
                     LIVE
                   </span>
                 </div>
-                <p className="text-[11px] leading-relaxed text-zinc-400">
+                <p className="text-xs leading-relaxed text-zinc-300">
                   You are here. Zero-login sandboxed preview, 4 sensory lenses, live Gemini TTS, and Turn 1–3 verified patching.
                 </p>
               </div>
@@ -2382,18 +2618,18 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <span className="text-xs font-semibold text-zinc-100">
                     2. Chrome Extension (MV3)
                   </span>
-                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-200">
                     extension/
                   </span>
                 </div>
-                <p className="text-[11px] leading-relaxed text-zinc-400">
-                  Audit any real JS SPA or authenticated tab. Load unpacked from <code className="font-mono text-zinc-200">chrome://extensions</code>.
+                <p className="text-xs leading-relaxed text-zinc-300">
+                  Audit any real JS SPA or authenticated tab. Load unpacked from <code className="font-mono text-zinc-100">chrome://extensions</code>.
                 </p>
                 <a
                   href="https://github.com/arunjagadishsd/sensepatch/tree/main/extension"
                   target="_blank"
                   rel="noreferrer"
-                  className="mt-2 inline-block text-[11px] font-medium text-emerald-400 underline underline-offset-2 hover:text-emerald-300"
+                  className="mt-2 inline-block text-xs font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
                 >
                   Open extension folder on GitHub
                 </a>
@@ -2412,22 +2648,22 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                         "node cli/sensepatch.mjs audit index.html --fail-on-error"
                       )
                     }
-                    className="flex items-center gap-1 rounded border border-zinc-700 bg-[#18181b] px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-zinc-800"
+                    className="flex items-center gap-1 rounded border border-zinc-700 bg-[#18181b] px-2 py-0.5 font-mono text-xs text-zinc-200 hover:bg-zinc-800"
                   >
                     {copiedSurfaceKey === "cli" ? (
                       <>
-                        <Check className="h-3 w-3 text-emerald-400" />
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
                         Copied
                       </>
                     ) : (
                       <>
-                        <Clipboard className="h-3 w-3" />
+                        <Clipboard className="h-3.5 w-3.5" />
                         Copy
                       </>
                     )}
                   </button>
                 </div>
-                <pre className="overflow-x-auto rounded border border-zinc-800 bg-zinc-950 px-2.5 py-2 font-mono text-[11px] text-emerald-300">
+                <pre className="overflow-x-auto rounded border border-zinc-800 bg-zinc-950 px-2.5 py-2 font-mono text-xs text-emerald-300">
                   node cli/sensepatch.mjs audit index.html --fail-on-error
                 </pre>
               </div>
@@ -2460,25 +2696,25 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                         )
                       )
                     }
-                    className="flex items-center gap-1 rounded border border-zinc-700 bg-[#18181b] px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-zinc-800"
+                    className="flex items-center gap-1 rounded border border-zinc-700 bg-[#18181b] px-2 py-0.5 font-mono text-xs text-zinc-200 hover:bg-zinc-800"
                   >
                     {copiedSurfaceKey === "mcp" ? (
                       <>
-                        <Check className="h-3 w-3 text-emerald-400" />
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
                         Copied JSON
                       </>
                     ) : (
                       <>
-                        <Clipboard className="h-3 w-3" />
+                        <Clipboard className="h-3.5 w-3.5" />
                         Copy MCP JSON
                       </>
                     )}
                   </button>
                 </div>
-                <p className="mb-2 text-[11px] text-zinc-400">
-                  Install skill: <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-zinc-200">npx skills add arunjagadishsd/sensepatch</code>
+                <p className="mb-2 text-xs text-zinc-300">
+                  Install skill: <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-zinc-100">npx skills add arunjagadishsd/sensepatch</code>
                 </p>
-                <pre className="overflow-x-auto rounded border border-zinc-800 bg-zinc-950 px-2.5 py-2 font-mono text-[10px] text-zinc-300">{`{
+                <pre className="overflow-x-auto rounded border border-zinc-800 bg-zinc-950 px-2.5 py-2 font-mono text-xs text-zinc-200">{`{
   "mcpServers": {
     "sensepatch": {
       "command": "node",

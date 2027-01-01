@@ -131,6 +131,8 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
     "- NEVER invent business policies, deadlines, consequences (e.g. '30-day delay', 'no data is lost'), bill locations, new JS functions (e.g. go()), or descriptions of unseen/broken images.",
     "- If an image's content cannot be read from the HTML/SVG itself, set alt=\"[Needs human review: describe image]\" and add an entry to needsHumanReview.",
     "- If any link text, heading, or label wording had to be inferred rather than copied from the source HTML, record it in needsHumanReview so a human author can confirm it.",
+    "- Only add a new <h1>[Needs human review: add page heading]</h1> when page-has-heading-one is reported and the source HTML has no existing heading/title text to reuse.",
+    "- Never add unnecessary forms, deadlines, or extra boilerplate links that were not in the source HTML.",
     "",
     "REQUIREMENTS:",
     "1. Ensure <html lang=\"en\"> and a concise <title> derived from existing headings if a full HTML document is supplied.",

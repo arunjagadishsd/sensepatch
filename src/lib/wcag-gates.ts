@@ -421,6 +421,7 @@ const GATE_FEATURE_REQUIREMENTS: Record<string, keyof DocumentFeatureFlags> = {
   alt_no_generic_placeholder: "hasImages",
   alt_meaningful_visual_info: "hasImages",
   alt_decorative_silenced: "hasImages",
+  icon_close_control_unambiguous: "hasModals",
   focus_no_modal_trap: "hasModals",
   focus_escape_dismissal: "hasModals",
   focus_close_control_focusable: "hasModals",

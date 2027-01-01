@@ -22,21 +22,42 @@ test.describe("SensePatch Studio E2E", () => {
     await expect(page.getByText(/Live Accessibility Compiler/i)).toBeVisible();
 
     // Wait for sandboxed iframe to load and initial audit findings to populate
-    const iframe = page.locator('iframe[title="SensePatch Live Preview"]');
+    const iframe = page.locator('iframe[aria-label="SensePatch Live Preview"]');
     await expect(iframe).toBeVisible();
 
-    // 2. Audit Findings populate with axe-core + focus-trap results
+    // Header pill must not expose raw Decision 2 token jargon by default
+    await expect(page.getByText(/Decision 2: 0 out tok/i)).toHaveCount(0);
+
+    // Voice toggle is always visible before clicking Experience Barrier and toggles cleanly
+    const voiceBtn = page.getByRole("button", { name: /^Voice on$/i });
+    await expect(voiceBtn).toBeVisible();
+    await voiceBtn.click();
+    await expect(page.getByRole("button", { name: /^Voice off$/i })).toBeVisible();
+    await page.getByRole("button", { name: /^Voice off$/i }).click();
+    await expect(page.getByRole("button", { name: /^Voice on$/i })).toBeVisible();
+
+    // Telemetry popover opens on click and closes with Escape
+    await page.getByRole("button", { name: /Runtime telemetry details/i }).click();
+    await expect(page.getByRole("region", { name: /Runtime telemetry breakdown/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("region", { name: /Runtime telemetry breakdown/i })).toHaveCount(0);
+
+    // 2. Audit Findings populate with plain-English accessibility issues + keyboard traps
     await expect(page.getByRole("tab", { name: /Audit Findings/i })).toBeVisible();
-    await expect(page.getByText(/html-has-lang|language of page|missing.*lang/i).first()).toBeVisible({
+    await expect(
+      page.getByText(/Page language is missing|html-has-lang|language of page/i).first()
+    ).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText(/focus trap|modal/i).first()).toBeVisible({
+    await expect(
+      page.getByText(/Keyboard Traps|Keyboard users get trapped|focus trap|modal/i).first()
+    ).toBeVisible({
       timeout: 15_000,
     });
 
     // 3. Switch across all 3 preset pills
     await page.getByRole("button", { name: /Transit Pass/i }).click();
-    await expect(page.locator("iframe[title='SensePatch Live Preview']")).toBeVisible();
+    await expect(iframe).toBeVisible();
     await page.waitForTimeout(400);
 
     await page.getByRole("button", { name: /Event Checkout/i }).click();
@@ -50,7 +71,7 @@ test.describe("SensePatch Studio E2E", () => {
     await expect(experienceBtn).toBeVisible();
     await experienceBtn.click();
     await expect(
-      page.getByText(/Focus\s+\d+|NAMELESS|AMBIGUOUS|button|link|input/i).first()
+      page.getByText(/Focus\s+\d+|No label|Vague link|NAMELESS|AMBIGUOUS|button|link|input/i).first()
     ).toBeVisible({ timeout: 10_000 });
 
     // 5. Paste Custom HTML modal opens, accepts partial HTML snippet, applies without crashing

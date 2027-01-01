@@ -503,15 +503,21 @@ const HARNESS_RUNTIME_SCRIPT = `
     boxEl.style.height = rect.height + pad * 2 + "px";
 
     if (labelText) {
+      var maxBadgeW = Math.max(140, Math.min(280, window.innerWidth - 16));
       badgeEl.textContent = labelText;
-      badgeEl.style.maxWidth = "280px";
+      badgeEl.style.maxWidth = maxBadgeW + "px";
       badgeEl.style.display = "block";
-      var bw = Math.min(280, badgeEl.offsetWidth || 180);
-      var bh = badgeEl.offsetHeight || 24;
+      var badgeRect = badgeEl.getBoundingClientRect();
+      var bw = Math.min(maxBadgeW, badgeRect.width || badgeEl.offsetWidth || 180);
+      var bh = badgeRect.height || badgeEl.offsetHeight || 24;
+      var maxTop = Math.max(8, window.innerHeight - bh - 8);
+      var maxLeft = Math.max(8, window.innerWidth - bw - 8);
       var badgeTop = rect.top - bh - 6;
-      if (badgeTop < 6) badgeTop = Math.min(window.innerHeight - bh - 6, rect.bottom + 6);
+      if (badgeTop < 8) badgeTop = Math.min(maxTop, rect.bottom + 6);
+      badgeTop = Math.max(8, Math.min(maxTop, badgeTop));
+      var badgeLeft = Math.max(8, Math.min(maxLeft, rect.left));
       badgeEl.style.top = badgeTop + "px";
-      badgeEl.style.left = Math.max(6, Math.min(window.innerWidth - bw - 8, rect.left)) + "px";
+      badgeEl.style.left = badgeLeft + "px";
     } else {
       badgeEl.style.display = "none";
     }
@@ -641,10 +647,21 @@ const HARNESS_RUNTIME_SCRIPT = `
       showHighlight(null, "");
       return;
     }
+    if (!isVisible(target)) {
+      var backdrop = target.closest && target.closest(".modal-backdrop");
+      if (backdrop) {
+        backdrop.classList.add("open");
+      }
+    }
     if (typeof target.scrollIntoView === "function") {
       target.scrollIntoView({ behavior: "smooth", block: "center" });
     }
     setTimeout(function () {
+      var r = target.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) {
+        showHighlight(null, "");
+        return;
+      }
       showHighlight(target, selector);
     }, 60);
   }

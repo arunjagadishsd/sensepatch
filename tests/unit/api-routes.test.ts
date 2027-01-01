@@ -228,8 +228,8 @@ describe("API routes", () => {
         gates: unknown[];
         skippedGateCount: number;
       }>(res);
-      expect(body.skippedGateCount).toBe(12);
-      expect(body.gates).toHaveLength(16);
+      expect(body.skippedGateCount).toBe(13);
+      expect(body.gates).toHaveLength(15);
     });
   });
 
