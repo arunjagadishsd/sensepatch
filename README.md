@@ -84,6 +84,34 @@ npm run test:e2e
 npm run test:load
 ```
 
+## 4 Ways to Use SensePatch
+
+1. **Web Studio (Zero Install):** Open https://sensepatch.arunjagadishsd-843.workers.dev in any browser (no login required).
+2. **Chrome Extension (Manifest V3 — Any Live Site / SPA):** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select [`extension/`](extension/). Audits the real rendered DOM of any tab, projects live sensory lenses, plays screen-reader audio, and compiles `.diff` patches.
+3. **CLI & GitHub Action (CI / Terminal):**
+   ```powershell
+   node cli/sensepatch.mjs health
+   node cli/sensepatch.mjs audit tests/fixtures/sample-broken.html --fail-on-error
+   node cli/sensepatch.mjs fix path/to/page.html --diff-out patch.diff
+   ```
+   Copy [`examples/github-action/sensepatch-a11y.yml`](examples/github-action/sensepatch-a11y.yml) into `.github/workflows/` to gate PRs automatically.
+4. **Universal MCP Server & Cross-Harness Agent Skill (Antigravity, Claude Code, Cursor, Codex, Windsurf, VS Code Copilot):**
+   - Install skill: `npx skills add arunjagadishsd/sensepatch` (ships [`skills/sensepatch/SKILL.md`](skills/sensepatch/SKILL.md)).
+   - Zero-dependency stdio MCP server (`mcp/server.mjs`):
+     ```json
+     {
+       "mcpServers": {
+         "sensepatch": {
+           "command": "node",
+           "args": ["/ABSOLUTE/PATH/TO/sensepatch/mcp/server.mjs"],
+           "env": {
+             "SENSEPATCH_API_URL": "https://sensepatch.arunjagadishsd-843.workers.dev"
+           }
+         }
+       }
+     }
+     ```
+
 ## Deploying to Cloudflare Workers (`vinext`)
 
 SensePatch runs on Cloudflare Workers using [`vinext`](https://github.com/cloudflare/vinext) + `@cloudflare/vite-plugin`:
