@@ -866,6 +866,7 @@ const HARNESS_RUNTIME_SCRIPT = `
     } catch (err) {}
 
     if (target) {
+      activeHighlightEl = target;
       if (typeof target.scrollIntoView === "function") {
         target.scrollIntoView({ behavior: "smooth", block: "center" });
       }
@@ -901,12 +902,13 @@ const HARNESS_RUNTIME_SCRIPT = `
     var node = currentFocusIndex >= 0 && cachedFocusNodes[currentFocusIndex]
       ? cachedFocusNodes[currentFocusIndex]
       : null;
-    var target = activeHighlightEl;
-    if (!target && node) {
+    var target = null;
+    if (node && node.selector) {
       try {
         target = document.querySelector(node.selector);
       } catch (err) {}
     }
+    if (!target) target = activeHighlightEl;
     if (!target) return;
 
     var beforeModal = getOpenModal();
@@ -1014,7 +1016,7 @@ const HARNESS_RUNTIME_SCRIPT = `
   });
 
   document.addEventListener("click", function () {
-    if (activeVisionMode !== "blind-keyboard") return;
+    if (activeVisionMode !== "blind-keyboard" || isProbing) return;
     setTimeout(function () {
       var nowModal = getOpenModal();
       if (nowModal !== lastWalkModal) {
