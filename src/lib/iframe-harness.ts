@@ -2,6 +2,7 @@ import type {
   DeterministicAuditResult,
   FocusNodeItem,
   VisionLensMode,
+  VoiceCommandResultPayload,
 } from "@/types/audit";
 
 export type HarnessInboundMessage =
@@ -17,10 +18,12 @@ export type HarnessInboundMessage =
   | { type: "ACTIVATE_CURRENT" }
   | { type: "SEND_ESCAPE" }
   | { type: "SET_VISION_FILTER"; mode: VisionLensMode }
+  | { type: "VOICE_COMMAND"; command: string }
   | { type: "RESET_HARNESS" };
 
 export type HarnessOutboundMessage =
   | { type: "AUDIT_RESULT"; payload: DeterministicAuditResult }
+  | { type: "VOICE_COMMAND_RESULT"; payload: VoiceCommandResultPayload }
   | {
       type: "FOCUS_STEP";
       payload: {
@@ -207,12 +210,30 @@ const HARNESS_RUNTIME_SCRIPT = `
     }
   }
 
+  function hasConcealedState(el) {
+    if (!el || !el.getAttribute) return true;
+    if (el.hasAttribute && (el.hasAttribute("hidden") || el.hasAttribute("inert"))) return true;
+    if ((el.getAttribute("aria-hidden") || "").toLowerCase() === "true") return true;
+    try {
+      if (el.closest && el.closest('[aria-hidden="true"]')) return true;
+      if (el.closest && el.closest("[inert]")) return true;
+    } catch (err) {}
+    return false;
+  }
+
+  function isConcealedModal(el) {
+    if (!el) return true;
+    if (hasConcealedState(el)) return true;
+    return !isVisible(el);
+  }
+
   function getOpenModal() {
     var modals = document.querySelectorAll('[role="dialog"], .modal, [data-modal]');
     for (var i = 0; i < modals.length; i++) {
       var m = modals[i];
       if (isOverlayNode(m)) continue;
-      if (isVisible(m)) return m;
+      if (isConcealedModal(m)) continue;
+      return m;
     }
     return null;
   }
@@ -239,78 +260,228 @@ const HARNESS_RUNTIME_SCRIPT = `
     return "Popup";
   }
 
+  function isSelfVisible(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) {
+      return false;
+    }
+    return true;
+  }
+
+  function isElementFocusableCandidate(el, modalVisible) {
+    if (!el || isOverlayNode(el)) return false;
+    if (el.hasAttribute("disabled")) return false;
+    if (el.tagName.toLowerCase() === "input" && (el.getAttribute("type") || "").toLowerCase() === "hidden") {
+      return false;
+    }
+    var tabAttr = el.getAttribute("tabindex");
+    if (tabAttr !== null) {
+      var ti = parseInt(tabAttr, 10);
+      if (!isNaN(ti) && ti < 0) return false;
+    }
+    if (hasConcealedState(el)) return false;
+    return modalVisible ? isVisible(el) : isSelfVisible(el);
+  }
+
+  function getModalFocusables(modal, modalVisible) {
+    var raw = modal.querySelectorAll(FOCUSABLE_SELECTOR);
+    return Array.prototype.filter.call(raw, function (el) {
+      return isElementFocusableCandidate(el, modalVisible);
+    });
+  }
+
+  function isCloseButtonCandidate(el, modalVisible) {
+    if (!el || el.tagName.toLowerCase() !== "button") return false;
+    if (el.hasAttribute("disabled")) return false;
+    var tabAttr = el.getAttribute("tabindex");
+    if (tabAttr !== null) {
+      var ti = parseInt(tabAttr, 10);
+      if (!isNaN(ti) && ti < 0) return false;
+    }
+    if (hasConcealedState(el)) return false;
+    return modalVisible ? isVisible(el) : isSelfVisible(el);
+  }
+
+  function findCloseControl(modal, modalVisible) {
+    var classCandidates = modal.querySelectorAll('.modal-close, [class*="close"], [data-close]');
+    var invalidSelector = "";
+    var i;
+    for (i = 0; i < classCandidates.length; i++) {
+      var c = classCandidates[i];
+      if (isCloseButtonCandidate(c, modalVisible)) {
+        return { hasFocusableClose: true, selector: buildSelector(c) };
+      }
+      if (!invalidSelector) invalidSelector = buildSelector(c);
+    }
+    var all = modal.querySelectorAll("button, div, span, a");
+    for (i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (isOverlayNode(el)) continue;
+      var text = (el.textContent || "").replace(/\\s+/g, " ").trim();
+      var aria = (el.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+      var glyph = text === "×" || text === "✕" || text === "✖";
+      var namedClose =
+        /^(close|dismiss)$/i.test(text) ||
+        /^(close|dismiss)$/i.test(aria) ||
+        /\\bclose\\b/i.test(aria);
+      if (!glyph && !namedClose) continue;
+      if (isCloseButtonCandidate(el, modalVisible)) {
+        return { hasFocusableClose: true, selector: buildSelector(el) };
+      }
+      if (!invalidSelector) invalidSelector = buildSelector(el);
+    }
+    return { hasFocusableClose: false, selector: invalidSelector || undefined };
+  }
+
+  function captureModalProbeState(modal) {
+    var backdrop = modal.closest ? modal.closest(".modal-backdrop") : null;
+    return {
+      visible: !isConcealedModal(modal),
+      display: modal.style.display,
+      visibility: modal.style.visibility,
+      opacity: modal.style.opacity,
+      className: modal.getAttribute("class"),
+      ariaHidden: modal.getAttribute("aria-hidden"),
+      hiddenAttr: modal.getAttribute("hidden"),
+      inertAttr: modal.getAttribute("inert"),
+      backdrop: backdrop,
+      backdropClass: backdrop ? backdrop.getAttribute("class") : null
+    };
+  }
+
+  function setElementClass(el, classStr) {
+    if (!el) return;
+    if (!el.classList) {
+      if (classStr === null) el.removeAttribute("class");
+      else el.setAttribute("class", classStr);
+      return;
+    }
+    var desired = (classStr || "").split(/\\s+/).filter(Boolean);
+    var current = (el.getAttribute("class") || "").split(/\\s+/).filter(Boolean);
+    var i;
+    for (i = 0; i < current.length; i++) {
+      if (desired.indexOf(current[i]) === -1) el.classList.remove(current[i]);
+    }
+    for (i = 0; i < desired.length; i++) {
+      if (!el.classList.contains(desired[i])) el.classList.add(desired[i]);
+    }
+  }
+
+  function restoreModalProbeState(modal, snap) {
+    if (!modal || !snap || !snap.visible) return;
+    modal.style.display = snap.display;
+    modal.style.visibility = snap.visibility;
+    modal.style.opacity = snap.opacity;
+    setElementClass(modal, snap.className);
+    if (snap.ariaHidden === null) modal.removeAttribute("aria-hidden");
+    else modal.setAttribute("aria-hidden", snap.ariaHidden);
+    if (snap.hiddenAttr === null) modal.removeAttribute("hidden");
+    else modal.setAttribute("hidden", snap.hiddenAttr);
+    if (snap.inertAttr === null) modal.removeAttribute("inert");
+    else modal.setAttribute("inert", snap.inertAttr);
+    if (snap.backdrop) setElementClass(snap.backdrop, snap.backdropClass);
+  }
+
   function probeModalTrapState(modal) {
     if (!modal) {
       return {
+        selector: "",
         blocksEscape: false,
         blocksTabEscape: false,
         hasFocusableClose: true,
+        escapeCloses: false,
+        focusContainment: false,
+        noEscapeTrap: true,
         isTrapped: false,
-        trapReason: ""
+        trapReason: "",
+        closeControlSelector: undefined
       };
     }
-    var backdrop = modal.closest && modal.closest(".modal-backdrop");
-    var wasBackdropOpen = Boolean(backdrop && backdrop.classList.contains("open"));
-    var wasModalVisible = isVisible(modal);
-    var origInlineDisplay = modal.style.display;
-    var origHidden = modal.getAttribute("aria-hidden");
+    var selector = buildSelector(modal);
+    var modalOpen = !isConcealedModal(modal);
+    var closeInfo = findCloseControl(modal, modalOpen);
+    var hasFocusableClose = closeInfo.hasFocusableClose;
+    if (!modalOpen) {
+      return {
+        selector: selector,
+        blocksEscape: false,
+        blocksTabEscape: false,
+        hasFocusableClose: hasFocusableClose,
+        escapeCloses: false,
+        focusContainment: false,
+        noEscapeTrap: true,
+        isTrapped: false,
+        trapReason: "",
+        closeControlSelector: closeInfo.selector
+      };
+    }
+
+    var snap = captureModalProbeState(modal);
+    var focusables = getModalFocusables(modal, true);
     var escapeEvent = new KeyboardEvent("keydown", {
       key: "Escape",
       code: "Escape",
       bubbles: true,
       cancelable: true
     });
-    var focusables = Array.prototype.filter.call(
-      modal.querySelectorAll(FOCUSABLE_SELECTOR),
-      function (el) {
-        return !el.hasAttribute("disabled") && el.getAttribute("tabindex") !== "-1";
-      }
-    );
-    var tabTarget = focusables.length > 0 ? focusables[focusables.length - 1] : modal;
+    var escapeCloses = false;
+    withSuppressedFocus(function () {
+      try {
+        modal.dispatchEvent(escapeEvent);
+      } catch (err) {}
+      escapeCloses = !isVisible(modal) || hasConcealedState(modal);
+    });
+    restoreModalProbeState(modal, snap);
+
+    var blocksEscape = !escapeCloses;
+    var noEscapeTrap = !blocksEscape;
+
     var tabEvent = new KeyboardEvent("keydown", {
       key: "Tab",
       code: "Tab",
       bubbles: true,
       cancelable: true
     });
+    var tabTarget = focusables.length > 0 ? focusables[focusables.length - 1] : modal;
+    var attemptedFocusEl = null;
     withSuppressedFocus(function () {
-      modal.dispatchEvent(escapeEvent);
-      tabTarget.dispatchEvent(tabEvent);
-      // Restore visibility if the synthetic Escape probe dismissed a fixed modal.
-      if (wasModalVisible && !isVisible(modal)) {
-        if (wasBackdropOpen && backdrop) {
-          backdrop.classList.add("open");
-        }
-        modal.style.display = origInlineDisplay;
-        if (origHidden === null) modal.removeAttribute("aria-hidden");
-        else modal.setAttribute("aria-hidden", origHidden);
+      var suppressedFocus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function () {
+        attemptedFocusEl = this;
+      };
+      try {
+        tabTarget.dispatchEvent(tabEvent);
+      } catch (err) {}
+      finally {
+        HTMLElement.prototype.focus = suppressedFocus;
       }
     });
-    var blocksEscape = escapeEvent.defaultPrevented;
-    var blocksTabEscape = tabEvent.defaultPrevented;
-    var closeCandidates = modal.querySelectorAll('.modal-close, [class*="close"], [data-close]');
-    var hasFocusableClose = true;
-    for (var j = 0; j < closeCandidates.length; j++) {
-      var c = closeCandidates[j];
-      var cTag = c.tagName.toLowerCase();
-      var cTab = c.getAttribute("tabindex");
-      var isNativeFocusable = cTag === "button" || (cTag === "a" && c.hasAttribute("href")) || cTab === "0";
-      if (!isNativeFocusable) {
-        hasFocusableClose = false;
-        break;
-      }
-    }
+    restoreModalProbeState(modal, snap);
+
+    var tabIntercepted = tabEvent.defaultPrevented;
+    var enoughControls = focusables.length >= 2;
+    var blocksTabEscape = tabIntercepted && !enoughControls;
+    var focusContainment =
+      enoughControls &&
+      tabIntercepted &&
+      (!attemptedFocusEl || attemptedFocusEl === focusables[0]);
     var isTrapped = blocksEscape || blocksTabEscape || !hasFocusableClose;
     var reasons = [];
     if (blocksEscape) reasons.push("Escape key is blocked");
     if (blocksTabEscape) reasons.push("Tab cannot leave popup");
     if (!hasFocusableClose) reasons.push("close button cannot be focused");
     return {
+      selector: selector,
       blocksEscape: blocksEscape,
       blocksTabEscape: blocksTabEscape,
       hasFocusableClose: hasFocusableClose,
+      escapeCloses: escapeCloses,
+      focusContainment: focusContainment,
+      noEscapeTrap: noEscapeTrap,
       isTrapped: isTrapped,
-      trapReason: reasons.join(" · ")
+      trapReason: reasons.join(" · "),
+      closeControlSelector: closeInfo.selector
     };
   }
 
@@ -534,94 +705,47 @@ const HARNESS_RUNTIME_SCRIPT = `
   function detectFocusTraps() {
     var modals = document.querySelectorAll('[role="dialog"], .modal, [data-modal]');
     var traps = [];
+    var verification = [];
     var hasModalOpen = false;
 
     for (var i = 0; i < modals.length; i++) {
       var modal = modals[i];
       if (isOverlayNode(modal)) continue;
-      var visible = isVisible(modal);
-      if (visible) hasModalOpen = true;
+      if (isConcealedModal(modal)) continue;
+      hasModalOpen = true;
 
-      var selector = buildSelector(modal);
-      var escapeEvent = new KeyboardEvent("keydown", {
-        key: "Escape",
-        code: "Escape",
-        bubbles: true,
-        cancelable: true
+      var probe = probeModalTrapState(modal);
+      verification.push({
+        selector: probe.selector,
+        hasFocusableClose: probe.hasFocusableClose,
+        escapeCloses: probe.escapeCloses,
+        focusContainment: probe.focusContainment,
+        noEscapeTrap: probe.noEscapeTrap
       });
-      var focusables = Array.prototype.filter.call(
-        modal.querySelectorAll(FOCUSABLE_SELECTOR),
-        function (el) {
-          return !el.hasAttribute("disabled") && el.getAttribute("tabindex") !== "-1";
-        }
-      );
-      var tabTarget = focusables.length > 0 ? focusables[focusables.length - 1] : modal;
-      var tabEvent = new KeyboardEvent("keydown", {
-        key: "Tab",
-        code: "Tab",
-        bubbles: true,
-        cancelable: true
-      });
-      var origFocus = HTMLElement.prototype.focus;
-      try {
-        HTMLElement.prototype.focus = function () {};
-        modal.dispatchEvent(escapeEvent);
-        tabTarget.dispatchEvent(tabEvent);
-      } finally {
-        HTMLElement.prototype.focus = origFocus;
-      }
-      var blocksEscape = escapeEvent.defaultPrevented;
-      var blocksTabEscape = tabEvent.defaultPrevented;
 
-      var closeCandidates = modal.querySelectorAll('.modal-close, [class*="close"], [data-close]');
-      var hasFocusableClose = true;
-      var closeControlSelector;
-      for (var j = 0; j < closeCandidates.length; j++) {
-        var c = closeCandidates[j];
-        var cTag = c.tagName.toLowerCase();
-        var cTab = c.getAttribute("tabindex");
-        var isNativeFocusable = cTag === "button" || (cTag === "a" && c.hasAttribute("href")) || cTab === "0";
-        if (!isNativeFocusable) {
-          hasFocusableClose = false;
-          closeControlSelector = buildSelector(c);
-          break;
-        }
-      }
-
-      if (hasFocusableClose) {
-        var allEls = modal.querySelectorAll("div, span");
-        for (var k = 0; k < allEls.length; k++) {
-          var t = (allEls[k].textContent || "").trim();
-          if (t === "×" || t === "✕" || t === "✖") {
-            var kTab = allEls[k].getAttribute("tabindex");
-            if (kTab !== "0") {
-              hasFocusableClose = false;
-              closeControlSelector = buildSelector(allEls[k]);
-              break;
-            }
-          }
-        }
-      }
-
-      if (blocksEscape || blocksTabEscape || !hasFocusableClose) {
+      if (probe.isTrapped) {
         traps.push({
           id: "modal-trap-" + i,
-          selector: selector,
-          title: blocksEscape ? "Modal blocks Escape & traps focus" : "Modal close control is not keyboard accessible",
+          selector: probe.selector,
+          title: probe.blocksEscape
+            ? "Modal blocks Escape & traps focus"
+            : probe.blocksTabEscape
+              ? "Modal traps Tab focus"
+              : "Modal close control is not keyboard accessible",
           description:
-            (blocksEscape ? "Escape keydown is defaultPrevented. " : "") +
-            (blocksTabEscape ? "Tab keydown is trapped inside dialog. " : "") +
-            (!hasFocusableClose ? "Close element is not a focusable <button>." : ""),
-          blocksEscape: blocksEscape,
-          blocksTabEscape: blocksTabEscape,
-          hasFocusableClose: hasFocusableClose,
-          closeControlSelector: closeControlSelector,
-          severity: blocksEscape || blocksTabEscape ? "critical" : "serious"
+            (probe.blocksEscape ? "Escape key does not dismiss the dialog. " : "") +
+            (probe.blocksTabEscape ? "Tab keydown is intercepted with fewer than two focusable controls. " : "") +
+            (!probe.hasFocusableClose ? "Close element is not a focusable <button>." : ""),
+          blocksEscape: probe.blocksEscape,
+          blocksTabEscape: probe.blocksTabEscape,
+          hasFocusableClose: probe.hasFocusableClose,
+          closeControlSelector: probe.closeControlSelector,
+          severity: probe.blocksEscape || probe.blocksTabEscape ? "critical" : "serious"
         });
       }
     }
 
-    return { focusTraps: traps, hasModalOpen: hasModalOpen };
+    return { focusTraps: traps, hasModalOpen: hasModalOpen, modalVerification: verification };
   }
 
   function buildCompactA11yTree(htmlLangMissing, focusNodes, focusTraps) {
@@ -629,21 +753,60 @@ const HARNESS_RUNTIME_SCRIPT = `
     var lang = (document.documentElement.getAttribute("lang") || "").trim();
     lines.push("html[lang=" + (lang ? lang : "MISSING") + "]");
 
+    var landmarkNames = [];
+    var landmarkDefs = [
+      { name: "header", selector: 'header, [role="banner"]' },
+      { name: "main", selector: 'main, [role="main"]' },
+      { name: "footer", selector: 'footer, [role="contentinfo"]' }
+    ];
+    for (var lm = 0; lm < landmarkDefs.length; lm++) {
+      var lmNodes = document.querySelectorAll(landmarkDefs[lm].selector);
+      for (var ln = 0; ln < lmNodes.length; ln++) {
+        if (isOverlayNode(lmNodes[ln])) continue;
+        if (!isVisible(lmNodes[ln])) continue;
+        landmarkNames.push(landmarkDefs[lm].name);
+        break;
+      }
+    }
+    lines.push("landmarks: " + (landmarkNames.length > 0 ? landmarkNames.join(", ") : "NONE"));
+
     var headings = document.querySelectorAll("h1, h2, h3");
     for (var h = 0; h < Math.min(headings.length, 4); h++) {
       var ht = (headings[h].textContent || "").replace(/\\s+/g, " ").trim().slice(0, 48);
       if (ht) lines.push(headings[h].tagName.toLowerCase() + ' "' + ht + '"');
     }
 
+    var inputLines = [];
+    var otherFocusLines = [];
     for (var i = 0; i < focusNodes.length; i++) {
       var fn = focusNodes[i];
       var tag = fn.role;
       var flag = "";
-      if (fn.isNameless) flag = " [NAMELESS]";
-      else if (fn.isAmbiguousLink) flag = " [AMBIGUOUS]";
+      var fnTag = (fn.tagName || "").toLowerCase();
+      var isField = fnTag === "input" || fnTag === "select" || fnTag === "textarea";
+      if (isField) {
+        if (fn.accessibleName) {
+          flag = " [labeled]";
+        } else {
+          var fieldEl = null;
+          try {
+            fieldEl = document.querySelector(fn.selector);
+          } catch (err) {}
+          var placeholder = fieldEl && fieldEl.getAttribute ? (fieldEl.getAttribute("placeholder") || "").trim() : "";
+          flag = placeholder ? " [placeholder-only]" : " [NAMELESS]";
+        }
+      } else if (fn.isNameless) {
+        flag = " [NAMELESS]";
+      } else if (fn.isAmbiguousLink) {
+        flag = " [AMBIGUOUS]";
+      }
       var label = fn.accessibleName ? fn.accessibleName.slice(0, 32) : "";
-      lines.push(tag + (label ? ' "' + label + '"' : "") + flag);
+      var focusLine = tag + (label ? ' "' + label + '"' : "") + flag;
+      if (isField) inputLines.push(focusLine);
+      else otherFocusLines.push(focusLine);
     }
+    for (var il = 0; il < inputLines.length; il++) lines.push(inputLines[il]);
+    for (var ol = 0; ol < otherFocusLines.length; ol++) lines.push(otherFocusLines[ol]);
 
     var imgs = document.querySelectorAll("img");
     for (var m = 0; m < imgs.length; m++) {
@@ -844,6 +1007,7 @@ const HARNESS_RUNTIME_SCRIPT = `
         incompleteCount: incompleteCount,
         focusNodes: focusNodes,
         focusTraps: trapReport.focusTraps,
+        modalVerification: trapReport.modalVerification,
         compactA11yTree: compactA11yTree,
         estimatedA11yTokens: estimatedA11yTokens,
         hasModalOpen: trapReport.hasModalOpen,
@@ -1160,6 +1324,211 @@ const HARNESS_RUNTIME_SCRIPT = `
     }, 50);
   }
 
+  function normalizeVoiceText(value) {
+    return String(value || "").replace(/\\s+/g, " ").trim();
+  }
+
+  function stripVoiceQuotes(value) {
+    var t = normalizeVoiceText(value);
+    if (t.length >= 2) {
+      var first = t.charAt(0);
+      var last = t.charAt(t.length - 1);
+      if (
+        (first === '"' && last === '"') ||
+        (first === "'" && last === "'") ||
+        (first === "\\u201c" && last === "\\u201d") ||
+        (first === "\\u2018" && last === "\\u2019")
+      ) {
+        return t.slice(1, -1).trim();
+      }
+    }
+    return t;
+  }
+
+  function parseVoiceCommand(rawCommand) {
+    var raw = normalizeVoiceText(rawCommand);
+    if (!raw) return { verb: "", raw: "", phrase: "", variants: [""] };
+    var text = raw.replace(/^please\\s+/i, "");
+    var match = text.match(/^(click|open|press|focus|close|submit)\\b(.*)$/i);
+    var verb = match ? match[1].toLowerCase() : "";
+    var rest = match ? match[2].trim() : text;
+    var quoted = /^["'\\u201c\\u2018]/.test(rest);
+    rest = rest.replace(/^on\\s+/i, "");
+    var phrase = stripVoiceQuotes(rest);
+    if (!quoted) {
+      phrase = phrase.replace(/[.!?]+$/g, "").trim();
+    }
+    var variants = [];
+    if (phrase) variants.push(phrase);
+    if (!quoted && phrase) {
+      var alt = phrase.replace(/^the\\s+/i, "");
+      alt = alt.replace(/\\s+(button|link|field|input|control|option|tab)$/i, "").trim();
+      if (alt && variants.indexOf(alt) === -1) variants.push(alt);
+      var alt2 = phrase.replace(/\\s+(button|link|field|input|control|option|tab)$/i, "").trim();
+      if (alt2 && variants.indexOf(alt2) === -1) variants.push(alt2);
+    }
+    if (variants.length === 0) variants.push(phrase);
+    return { verb: verb, raw: raw, phrase: phrase, variants: variants };
+  }
+
+  function isExcludedVoiceLabel(el, label) {
+    var norm = normalizeVoiceText(label);
+    if (!norm) return true;
+    var tag = el.tagName ? el.tagName.toLowerCase() : "";
+    if (tag === "svg" || tag === "path" || tag === "use" || tag === "image") return true;
+    if (el.ownerSVGElement) return true;
+    try {
+      if (el.closest && el.closest("svg")) return true;
+    } catch (err) {}
+    if (el.id && (norm === el.id || norm === "#" + el.id)) return true;
+    if (/^#[A-Za-z_][\\w-]*$/.test(norm)) return true;
+    if (/^(?:[MmLlHhVvCcSsQqTtAaZz]\\s*[-+]?\\d*\\.?\\d+(?:[,\\s]+[-+]?\\d*\\.?\\d+)*\\s*)+$/.test(norm)) {
+      return true;
+    }
+    if (/^[\\w-]+(?:\\s*>\\s*[\\w-]+)+$/.test(norm)) return true;
+    return false;
+  }
+
+  function collectVoiceCandidates() {
+    var scope = getOpenModal() || document;
+    var raw = scope.querySelectorAll(FOCUSABLE_SELECTOR);
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var el = raw[i];
+      if (!isElementFocusableCandidate(el, true)) continue;
+      var label = normalizeVoiceText(getLabelText(el));
+      if (isExcludedVoiceLabel(el, label)) continue;
+      out.push({ el: el, label: label });
+    }
+    return out;
+  }
+
+  function findVoiceTarget(parsed) {
+    var candidates = collectVoiceCandidates();
+    var variants = parsed.variants || [];
+    for (var v = 0; v < variants.length; v++) {
+      var wanted = normalizeVoiceText(variants[v]).toLowerCase();
+      if (!wanted) continue;
+      var hits = [];
+      for (var i = 0; i < candidates.length; i++) {
+        if (candidates[i].label.toLowerCase() === wanted) hits.push(candidates[i]);
+      }
+      if (hits.length === 1) return { match: hits[0], ambiguous: false };
+      if (hits.length > 1) return { match: null, ambiguous: true };
+    }
+    return { match: null, ambiguous: false };
+  }
+
+  function handleVoiceCommand(rawCommand) {
+    var parsed = parseVoiceCommand(rawCommand);
+    var found = findVoiceTarget(parsed);
+    var commandText = typeof rawCommand === "string" ? rawCommand : "";
+    if (!found.match) {
+      var failPhrase = parsed.phrase || parsed.raw || "";
+      window.parent.postMessage(
+        {
+          type: "VOICE_COMMAND_RESULT",
+          payload: {
+            command: commandText,
+            matched: false,
+            actionText:
+              'Voice command failed: no control is named "' +
+              failPhrase +
+              '" (unlabeled or unreachable).'
+          }
+        },
+        "*"
+      );
+      return;
+    }
+
+    var target = found.match.el;
+    var accessibleName = found.match.label;
+    var selector = buildSelector(target);
+    var beforeModal = getOpenModal();
+    var preTriggerIndex = currentFocusIndex;
+
+    try {
+      if (typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    } catch (err) {}
+    showHighlight(target, accessibleName);
+
+    var tag = target.tagName ? target.tagName.toLowerCase() : "";
+    var type = (target.getAttribute("type") || "").toLowerCase();
+    var isInput =
+      tag === "textarea" ||
+      tag === "select" ||
+      (tag === "input" &&
+        type !== "button" &&
+        type !== "submit" &&
+        type !== "reset" &&
+        type !== "image") ||
+      target.getAttribute("contenteditable") === "true";
+
+    withSuppressedFocus(function () {
+      if (isInput) {
+        var hadOwnFocus = Object.prototype.hasOwnProperty.call(target, "focus");
+        var prevOwnFocus = target.focus;
+        try {
+          target.focus = function () {};
+          target.focus();
+        } catch (err) {}
+        try {
+          if (hadOwnFocus) target.focus = prevOwnFocus;
+          else delete target.focus;
+        } catch (err) {}
+      } else {
+        try {
+          if (typeof target.click === "function") target.click();
+        } catch (err) {}
+      }
+    });
+
+    window.parent.postMessage(
+      {
+        type: "VOICE_COMMAND_RESULT",
+        payload: {
+          command: commandText,
+          matched: true,
+          actionText: 'Voice command succeeded: activated "' + accessibleName + '".',
+          selector: selector,
+          accessibleName: accessibleName
+        }
+      },
+      "*"
+    );
+
+    if (actionTimer !== null) clearTimeout(actionTimer);
+    actionTimer = setTimeout(function () {
+      actionTimer = null;
+      var afterModal = getOpenModal();
+      if (!beforeModal && afterModal) {
+        saveModalTrigger(target, selector, preTriggerIndex);
+        lastWalkModal = afterModal;
+        handleWalkFocus({
+          index: 0,
+          eventNotice: 'Opened popup "' + getModalTitle(afterModal) + '".'
+        });
+      } else if (beforeModal && !afterModal) {
+        var pageNodes = enumerateFocusNodes(document);
+        var restoreIndex = resolveRestoreIndex(pageNodes);
+        clearModalTrigger();
+        lastWalkModal = null;
+        handleWalkFocus({
+          index: restoreIndex,
+          eventNotice: 'Closed popup "' + getModalTitle(beforeModal) + '". Returned to page.'
+        });
+      } else if (afterModal) {
+        handleWalkFocus({
+          index: currentFocusIndex >= 0 ? currentFocusIndex : 0,
+          eventNotice: 'Voice command activated "' + accessibleName + '".'
+        });
+      }
+    }, 60);
+  }
+
   window.addEventListener("message", function (event) {
     var data = event.data;
     if (!data || typeof data !== "object") return;
@@ -1183,6 +1552,8 @@ const HARNESS_RUNTIME_SCRIPT = `
       handleSendEscape();
     } else if (data.type === "SET_VISION_FILTER") {
       applyVisionFilter(data.mode);
+    } else if (data.type === "VOICE_COMMAND") {
+      handleVoiceCommand(data.command);
     }
   });
 
@@ -1226,6 +1597,9 @@ const HARNESS_RUNTIME_SCRIPT = `
     if (e.key === "Tab") {
       e.preventDefault();
       handleWalkFocus({ direction: e.shiftKey ? "prev" : "next" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      handleActivateCurrent();
     } else if (e.key === "Escape" && getOpenModal()) {
       e.preventDefault();
       handleSendEscape();

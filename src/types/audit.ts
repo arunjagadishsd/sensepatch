@@ -97,6 +97,14 @@ export interface FocusStepPayload {
   eventNotice?: string;
 }
 
+export interface ModalVerificationCheck {
+  selector: string;
+  hasFocusableClose: boolean;
+  escapeCloses: boolean;
+  focusContainment: boolean;
+  noEscapeTrap: boolean;
+}
+
 export interface DeterministicAuditResult {
   timestamp: string;
   durationMs: number;
@@ -110,6 +118,7 @@ export interface DeterministicAuditResult {
   hasModalOpen: boolean;
   htmlLangMissing: boolean;
   features?: DocumentFeatureFlags;
+  modalVerification?: ModalVerificationCheck[];
   error?: string;
 }
 
@@ -128,6 +137,7 @@ export interface SemanticGateItem {
   passed: boolean;
   severity: "critical" | "serious" | "moderate";
   reason: string;
+  evidence?: string;
 }
 
 export interface SemanticGateResult {
@@ -208,4 +218,29 @@ export interface ScreenReaderTtsResponse {
   latencyMs?: number;
   fallback?: "web_speech";
   reason?: string;
+}
+
+export interface VoiceCommandResultPayload {
+  command: string;
+  matched: boolean;
+  actionText: string;
+  selector?: string;
+  accessibleName?: string;
+}
+
+export interface ExecutionTraceEntry {
+  id: string;
+  timestamp: string;
+  endpoint:
+    | "/api/audit-semantic"
+    | "/api/compile-patch"
+    | "/api/screen-reader-tts";
+  model: string | null;
+  interactionId?: string;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  latencyMs: number;
+  cacheHit?: boolean;
+  fallbackTier?: string | null;
+  status: "ok" | "fallback" | "error" | "unconfigured";
 }

@@ -22,9 +22,12 @@ import {
   Keyboard,
   Loader2,
   Lock,
+  Mic,
+  MicOff,
   Play,
   RefreshCw,
   RotateCcw,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -41,6 +44,7 @@ import {
 import type {
   AxeViolationItem,
   DeterministicAuditResult,
+  ExecutionTraceEntry,
   FocusStepPayload,
   FocusTrapFinding,
   HealthResponse,
@@ -52,6 +56,7 @@ import type {
   SemanticGateResult,
   TelemetryInfo,
   VisionLensMode,
+  VoiceCommandResultPayload,
 } from "@/types/audit";
 import {
   DEFAULT_PRESET_ID,
@@ -59,6 +64,7 @@ import {
   getPresetById,
 } from "@/lib/presets";
 import { buildSandboxedSrcdoc } from "@/lib/iframe-harness";
+import { buildAgentsManifest } from "@/lib/agent-manifest";
 
 type RightTabId = "findings" | "source" | "diff" | "tree";
 
@@ -258,6 +264,51 @@ function speakWithWebSpeech(text: string) {
   } catch {
     // Ignore browser speech synthesis restrictions
   }
+}
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface BrowserSpeechRecognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+interface BrowserSpeechRecognitionCtor {
+  new (): BrowserSpeechRecognition;
+}
+
+function getSpeechRecognitionCtor(): BrowserSpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const speechWindow = window as Window & {
+    SpeechRecognition?: BrowserSpeechRecognitionCtor;
+    webkitSpeechRecognition?: BrowserSpeechRecognitionCtor;
+  };
+  return (
+    speechWindow.SpeechRecognition ??
+    speechWindow.webkitSpeechRecognition ??
+    null
+  );
 }
 
 const PLAIN_ENGLISH_VIOLATION_MAP: Record<
@@ -494,6 +545,20 @@ function stripTechnicalJargon(text: string): string {
   return out.replace(/\s{2,}/g, " ").trim();
 }
 
+function formatPlainEnglishEvidence(evidence: string): string {
+  const withoutMarkup = evidence
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\b[a-z][a-z0-9_-]*(?:[#.][a-z0-9_-]+)+(?::[a-z-]+)?/gi, "page element")
+    .replace(/(^|\s)[#.][a-z][\w-]*/gi, "$1page element")
+    .replace(/\b(?:id|class)\s*=\s*["'][^"']+["']/gi, "page element")
+    .replace(/\s+/g, " ")
+    .trim();
+  const plain = stripTechnicalJargon(withoutMarkup);
+  if (!plain) return "Review this element manually.";
+  if (plain.length <= 180) return plain;
+  return `${plain.slice(0, 177).trimEnd()}...`;
+}
+
 function formatPlainEnglishReviewTarget(target: string): string {
   const t = target.trim();
   if (!t) return "Updated wording";
@@ -568,7 +633,7 @@ export function SensePatchStudio() {
 const LENS_CAPTIONS: Record<VisionLensMode, string | null> = {
   default: null,
   "blind-keyboard":
-    "Blind + Keyboard mode: navigates strictly with Tab while reading aloud what a screen reader actually announces.",
+    "Simulated screen-reader & keyboard preview (not a full NVDA/VoiceOver engine): navigates with Tab, Enter, and Escape while reading spoken control names aloud.",
   deuteranopia:
     "Deuteranopia (red-green color blindness): status cues that rely only on color become hard to tell apart.",
   "low-vision":
@@ -617,6 +682,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const [compileStatusMessage, setCompileStatusMessage] = useState<
     string | null
   >(null);
+  const [compileStep, setCompileStep] = useState<1 | 2 | 3 | 4>(1);
 
   // Experience Barrier / Focus walk state
   const [isExperiencing, setIsExperiencing] = useState<boolean>(false);
@@ -625,6 +691,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     "idle" | "gemini" | "web-speech" | "error"
   >("idle");
   const [lastTtsModel, setLastTtsModel] = useState<string | null>(null);
+  const [voiceCommandInput, setVoiceCommandInput] = useState<string>("");
+  const [voiceCommandResult, setVoiceCommandResult] =
+    useState<VoiceCommandResultPayload | null>(null);
+  const [isListening, setIsListening] = useState<boolean>(false);
+  const [speechRecognitionSupported, setSpeechRecognitionSupported] =
+    useState<boolean>(() => getSpeechRecognitionCtor() !== null);
+
+  // Last 10 live Gemini requests (shown only in Runtime Telemetry + certificate)
+  const [executionTrace, setExecutionTrace] = useState<ExecutionTraceEntry[]>(
+    []
+  );
 
   // Telemetry state (strictly real runtime values)
   const [telemetry, setTelemetry] = useState<TelemetryInfo>({
@@ -654,6 +731,41 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const audioMutedRef = useRef<boolean>(audioMuted);
   const isExperiencingRef = useRef<boolean>(isExperiencing);
   const ttsRequestIdRef = useRef<number>(0);
+  const traceSequenceRef = useRef<number>(0);
+  const compileIntervalRef = useRef<number | null>(null);
+  const speechRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+
+  const recordExecutionTrace = useCallback(
+    (entry: Omit<ExecutionTraceEntry, "id" | "timestamp">) => {
+      traceSequenceRef.current += 1;
+      const fullEntry: ExecutionTraceEntry = {
+        ...entry,
+        id: `trace-${Date.now()}-${traceSequenceRef.current}`,
+        timestamp: new Date().toISOString(),
+      };
+      setExecutionTrace((prev) => [fullEntry, ...prev].slice(0, 10));
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+      if (compileIntervalRef.current !== null) {
+        window.clearInterval(compileIntervalRef.current);
+      }
+      if (speechRecognitionRef.current) {
+        try {
+          speechRecognitionRef.current.stop();
+        } catch {
+          // Ignore speech recognition cleanup errors
+        }
+        speechRecognitionRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     audioMutedRef.current = audioMuted;
@@ -831,6 +943,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       lastSemanticHashRef.current = htmlHash;
 
       setIsAuditingSemantic(true);
+      const requestStartedAt = Date.now();
+      let traceRecorded = false;
       try {
         const raster = await rasterizeHtmlTo512Png(htmlSnapshot);
         const res = await fetch("/api/audit-semantic", {
@@ -847,10 +961,39 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         });
 
         if (!res.ok) {
+          traceRecorded = true;
+          recordExecutionTrace({
+            endpoint: "/api/audit-semantic",
+            model: null,
+            inputTokens: null,
+            outputTokens: null,
+            latencyMs: Date.now() - requestStartedAt,
+            cacheHit: false,
+            fallbackTier: null,
+            status: "error",
+          });
           throw new Error(`HTTP ${res.status}`);
         }
 
         const data = (await res.json()) as SemanticGateResult;
+        traceRecorded = true;
+        recordExecutionTrace({
+          endpoint: "/api/audit-semantic",
+          model: data.configured ? data.model : null,
+          inputTokens: data.inputTokens ?? null,
+          outputTokens: data.outputTokens ?? null,
+          latencyMs:
+            typeof data.latencyMs === "number"
+              ? data.latencyMs
+              : Date.now() - requestStartedAt,
+          cacheHit: data.cacheHit,
+          fallbackTier: data.mode === "a11y-tree-only" ? "a11y-tree-only" : null,
+          status: !data.configured
+            ? "unconfigured"
+            : data.error
+            ? "error"
+            : "ok",
+        });
         setSemanticResult(data);
         setTelemetry((prev) => ({
           ...prev,
@@ -862,13 +1005,25 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         }));
         return data;
       } catch {
+        if (!traceRecorded) {
+          recordExecutionTrace({
+            endpoint: "/api/audit-semantic",
+            model: null,
+            inputTokens: null,
+            outputTokens: null,
+            latencyMs: Date.now() - requestStartedAt,
+            cacheHit: false,
+            fallbackTier: null,
+            status: "error",
+          });
+        }
         setSemanticResult(null);
         return null;
       } finally {
         setIsAuditingSemantic(false);
       }
     },
-    [apiConfigured]
+    [apiConfigured, recordExecutionTrace]
   );
 
   const stopActiveSpeech = useCallback(() => {
@@ -893,21 +1048,56 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         return;
       }
 
+      const requestStartedAt = Date.now();
+      let traceRecorded = false;
       try {
         const res = await fetch("/api/screen-reader-tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text }),
         });
-        if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
-          return;
-        }
         if (!res.ok) {
+          traceRecorded = true;
+          recordExecutionTrace({
+            endpoint: "/api/screen-reader-tts",
+            model: null,
+            inputTokens: null,
+            outputTokens: null,
+            latencyMs: Date.now() - requestStartedAt,
+            cacheHit: false,
+            fallbackTier: "web-speech",
+            status: "error",
+          });
+          if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
+            return;
+          }
           setTtsStatus("web-speech");
           speakWithWebSpeech(text);
           return;
         }
         const data = (await res.json()) as ScreenReaderTtsResponse;
+        const ttsFallback =
+          data.fallback ??
+          (!data.audioBase64 || !data.mimeType ? "web_speech" : null);
+        traceRecorded = true;
+        recordExecutionTrace({
+          endpoint: "/api/screen-reader-tts",
+          model: data.model ?? null,
+          inputTokens: null,
+          outputTokens: null,
+          latencyMs:
+            typeof data.latencyMs === "number"
+              ? data.latencyMs
+              : Date.now() - requestStartedAt,
+          cacheHit: false,
+          fallbackTier: ttsFallback,
+          status:
+            data.configured === false
+              ? "unconfigured"
+              : ttsFallback
+              ? "fallback"
+              : "ok",
+        });
         if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
           return;
         }
@@ -936,13 +1126,25 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           speakWithWebSpeech(text);
         }
       } catch {
+        if (!traceRecorded) {
+          recordExecutionTrace({
+            endpoint: "/api/screen-reader-tts",
+            model: null,
+            inputTokens: null,
+            outputTokens: null,
+            latencyMs: Date.now() - requestStartedAt,
+            cacheHit: false,
+            fallbackTier: "web-speech",
+            status: "error",
+          });
+        }
         if (!audioMutedRef.current && requestId === ttsRequestIdRef.current) {
           setTtsStatus("web-speech");
           speakWithWebSpeech(text);
         }
       }
     },
-    [apiConfigured]
+    [apiConfigured, recordExecutionTrace]
   );
 
   // Post messages to sandboxed iframe safely
@@ -959,6 +1161,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       setIsExperiencing(false);
       setFocusStep(null);
       setSelectedSelector(null);
+      setVoiceCommandResult(null);
+      setVoiceCommandInput("");
+      setIsListening(false);
+      if (speechRecognitionRef.current) {
+        try {
+          speechRecognitionRef.current.stop();
+        } catch {
+          // Ignore speech recognition stop errors
+        }
+        speechRecognitionRef.current = null;
+      }
       stopActiveSpeech();
       postToIframe({ type: "RESET_HARNESS" });
       if (options?.resetLensToDefault) {
@@ -1032,6 +1245,12 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         }
         if (spokenParts.length > 0) {
           void speakAnnouncement(spokenParts.join(" "));
+        }
+      } else if (data.type === "VOICE_COMMAND_RESULT" && data.payload) {
+        const result = data.payload as VoiceCommandResultPayload;
+        setVoiceCommandResult(result);
+        if (result.actionText) {
+          void speakAnnouncement(result.actionText);
         }
       }
     };
@@ -1189,6 +1408,71 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     postToIframe({ type: "SET_VISION_FILTER", mode: "default" });
   };
 
+  const submitVoiceCommand = useCallback(
+    (rawCommand: string) => {
+      const command = rawCommand.trim();
+      if (!command) return;
+      setVoiceCommandResult(null);
+      postToIframe({ type: "VOICE_COMMAND", command });
+      setVoiceCommandInput("");
+    },
+    [postToIframe]
+  );
+
+  const handleToggleVoiceMic = () => {
+    if (isListening) {
+      if (speechRecognitionRef.current) {
+        try {
+          speechRecognitionRef.current.stop();
+        } catch {
+          // Ignore speech recognition stop errors
+        }
+        speechRecognitionRef.current = null;
+      }
+      setIsListening(false);
+      return;
+    }
+
+    const RecognitionCtor = getSpeechRecognitionCtor();
+    if (!RecognitionCtor) {
+      setSpeechRecognitionSupported(false);
+      return;
+    }
+
+    try {
+      const recognition = new RecognitionCtor();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = "en-US";
+      recognition.onresult = (event) => {
+        const lastResult = event.results[event.results.length - 1];
+        const transcript = lastResult?.[0]?.transcript?.trim() ?? "";
+        if (transcript) {
+          setVoiceCommandInput(transcript);
+          submitVoiceCommand(transcript);
+        }
+      };
+      recognition.onerror = () => {
+        setIsListening(false);
+        if (speechRecognitionRef.current === recognition) {
+          speechRecognitionRef.current = null;
+        }
+      };
+      recognition.onend = () => {
+        setIsListening(false);
+        if (speechRecognitionRef.current === recognition) {
+          speechRecognitionRef.current = null;
+        }
+      };
+      speechRecognitionRef.current = recognition;
+      recognition.start();
+      setIsListening(true);
+    } catch {
+      setIsListening(false);
+      speechRecognitionRef.current = null;
+    }
+  };
+
   // Wait for next real AUDIT_RESULT from iframe after hot-reloading patched HTML
   const waitForNextAuditResult = (
     timeoutMs = 6000
@@ -1213,14 +1497,19 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     if (!auditResult || isCompiling) return;
 
     setIsCompiling(true);
+    setCompileStep(1);
     setPatchTurns([]);
     setLastPatchOutputTokens(null);
     setCompileElapsedSec(0);
-    setCompileStatusMessage("Step 1 · Patching structure & labels...");
+    setCompileStatusMessage("Preparing audit...");
     const compileTimerStart = Date.now();
+    if (compileIntervalRef.current !== null) {
+      window.clearInterval(compileIntervalRef.current);
+    }
     const elapsedInterval = window.setInterval(() => {
       setCompileElapsedSec((Date.now() - compileTimerStart) / 1000);
     }, 200);
+    compileIntervalRef.current = elapsedInterval;
 
     let workingHtml = currentHtml;
     let workingAudit: DeterministicAuditResult = auditResult;
@@ -1230,39 +1519,108 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     const collectedTurns: PatchCompileTurn[] = [];
 
     try {
+      // Let the "Preparing audit" step paint before opening the generation request.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       for (let turn = 1; turn <= 3; turn += 1) {
         const semanticGateIds = workingSemantic?.failingGateIds ?? [];
         const failingSemanticDetails = (workingSemantic?.gates ?? [])
           .filter((g) => !g.passed)
           .map((g) => ({ id: g.id, label: g.label, reason: g.reason }));
 
+        setCompileStep(2);
         setCompileStatusMessage(
           turn === 1
-            ? "Step 1 · Fast structural patch (keeping original copy)..."
-            : `Step ${turn} · Fixing remaining browser-caught issue...`
+            ? "Generating fix..."
+            : `Generating fix (repair pass ${turn})...`
         );
 
-        const res = await fetch("/api/compile-patch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            html: workingHtml,
-            violations: workingAudit.violations,
-            focusTraps: workingAudit.focusTraps,
-            semanticGateIds,
-            failingSemanticDetails,
-            compactA11yTree: workingAudit.compactA11yTree,
-            previousInteractionId,
-            turn,
-            failureReport,
-          }),
-        });
+        const turnStartedAt = Date.now();
+        let res: Response;
+        try {
+          res = await fetch("/api/compile-patch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              html: workingHtml,
+              violations: workingAudit.violations,
+              focusTraps: workingAudit.focusTraps,
+              semanticGateIds,
+              failingSemanticDetails,
+              compactA11yTree: workingAudit.compactA11yTree,
+              previousInteractionId,
+              turn,
+              failureReport,
+            }),
+          });
+        } catch (fetchErr) {
+          recordExecutionTrace({
+            endpoint: "/api/compile-patch",
+            model: null,
+            interactionId: previousInteractionId,
+            inputTokens: null,
+            outputTokens: null,
+            latencyMs: Date.now() - turnStartedAt,
+            cacheHit: false,
+            fallbackTier: null,
+            status: "error",
+          });
+          throw fetchErr;
+        }
 
         if (!res.ok) {
+          recordExecutionTrace({
+            endpoint: "/api/compile-patch",
+            model: null,
+            interactionId: previousInteractionId,
+            inputTokens: null,
+            outputTokens: null,
+            latencyMs: Date.now() - turnStartedAt,
+            cacheHit: false,
+            fallbackTier: null,
+            status: "error",
+          });
           throw new Error(`Compile API returned HTTP ${res.status}`);
         }
 
-        const turnData = (await res.json()) as PatchCompileTurn;
+        let turnData: PatchCompileTurn;
+        try {
+          turnData = (await res.json()) as PatchCompileTurn;
+        } catch (parseErr) {
+          recordExecutionTrace({
+            endpoint: "/api/compile-patch",
+            model: null,
+            interactionId: previousInteractionId,
+            inputTokens: null,
+            outputTokens: null,
+            latencyMs: Date.now() - turnStartedAt,
+            cacheHit: false,
+            fallbackTier: null,
+            status: "error",
+          });
+          throw parseErr;
+        }
+
+        recordExecutionTrace({
+          endpoint: "/api/compile-patch",
+          model: turnData.model || null,
+          interactionId: turnData.interactionId,
+          inputTokens: null,
+          outputTokens: turnData.outputTokens ?? null,
+          latencyMs:
+            typeof turnData.latencyMs === "number"
+              ? turnData.latencyMs
+              : Date.now() - turnStartedAt,
+          cacheHit: false,
+          fallbackTier: turnData.fallbackTier ?? null,
+          status:
+            turnData.status === "unconfigured"
+              ? "unconfigured"
+              : turnData.status === "failed" || turnData.error
+              ? "error"
+              : turnData.fallbackTier
+              ? "fallback"
+              : "ok",
+        });
 
         if (turnData.status === "unconfigured") {
           setPatchTurns([turnData]);
@@ -1299,6 +1657,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         }
 
         // Hot-reload patched HTML into the sandboxed iframe and await REAL re-audit
+        setCompileStep(3);
+        setCompileStatusMessage("Re-testing in browser...");
         workingHtml = turnData.patchedHtml;
         resetWalkerState({ resetLensToDefault: true });
         const auditPromise = waitForNextAuditResult(6500);
@@ -1330,6 +1690,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         };
 
         if (remainingIssues.length === 0) {
+          setCompileStep(4);
+          setCompileStatusMessage("Human-level check...");
           let nextSemantic: SemanticGateResult | null = null;
           if (apiConfigured) {
             lastSemanticHashRef.current = "";
@@ -1379,6 +1741,10 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         err instanceof Error ? err.message : "Unexpected compilation error.";
       setCompileStatusMessage(msg);
     } finally {
+      if (compileIntervalRef.current !== null) {
+        window.clearInterval(compileIntervalRef.current);
+        compileIntervalRef.current = null;
+      }
       window.clearInterval(elapsedInterval);
       pendingAuditResolverRef.current = null;
       setIsCompiling(false);
@@ -1400,6 +1766,20 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     );
   };
 
+  const handleDownloadAgentsManifest = () => {
+    if (!auditResult) return;
+    const slug = activePresetId === "custom" ? "custom" : activePresetId;
+    const manifest = buildAgentsManifest({
+      presetId: activePresetId,
+      auditResult,
+    });
+    downloadTextFile(
+      `sensepatch-${slug}-agents.json`,
+      JSON.stringify(manifest, null, 2),
+      "application/json"
+    );
+  };
+
   const handleDownloadCertificate = () => {
     const slug = activePresetId === "custom" ? "custom" : activePresetId;
     const certificate = {
@@ -1414,6 +1794,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             focusTrapsCount: auditResult.focusTraps.length,
             passesCount: auditResult.passesCount,
             htmlLangMissing: auditResult.htmlLangMissing,
+            modalVerification: auditResult.modalVerification ?? [],
             violations: auditResult.violations.map((v) => ({
               id: v.id,
               impact: v.impact,
@@ -1429,6 +1810,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             })),
           }
         : null,
+      modalVerification: auditResult?.modalVerification ?? [],
       semanticAudit: semanticResult
         ? {
             configured: semanticResult.configured,
@@ -1449,6 +1831,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         summary: t.summary,
         deterministicAfter: t.deterministicAfter,
       })),
+      executionTrace,
     };
     downloadTextFile(
       `sensepatch-${slug}-certificate.json`,
@@ -1607,16 +1990,6 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               <>
                 <span className="h-2 w-2 rounded-full bg-emerald-400" />
                 <span className="font-medium text-emerald-300">Live AI</span>
-                {telemetry.auditMs !== null && (
-                  <span className="tabular-nums text-zinc-300">
-                    {Math.round(telemetry.auditMs)}ms
-                  </span>
-                )}
-                {telemetry.cacheHit && (
-                  <span className="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-xs text-sky-200 sm:inline">
-                    cached
-                  </span>
-                )}
               </>
             )}
           </button>
@@ -1625,7 +1998,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             <div
               role="region"
               aria-label="Runtime telemetry breakdown"
-              className="absolute right-0 top-11 z-50 w-80 rounded-lg border border-zinc-800 bg-[#111113] p-3.5 text-xs shadow-2xl"
+              className="absolute right-0 top-11 z-50 max-h-[75vh] w-[22rem] overflow-y-auto rounded-lg border border-zinc-800 bg-[#111113] p-3.5 text-xs shadow-2xl"
             >
               <div className="mb-2.5 flex items-center justify-between border-b border-zinc-800 pb-2">
                 <span className="font-mono text-xs uppercase tracking-wider text-zinc-300">
@@ -1702,6 +2075,89 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   </dd>
                 </div>
               </dl>
+              <div className="mt-3 border-t border-zinc-800 pt-2.5">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-300">
+                    Recent Gemini Calls
+                  </span>
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    {executionTrace.length}/10
+                  </span>
+                </div>
+                {executionTrace.length === 0 ? (
+                  <p className="font-mono text-[11px] text-zinc-500">
+                    No live calls yet
+                  </p>
+                ) : (
+                  <ul className="max-h-52 space-y-1.5 overflow-y-auto pr-1 font-mono text-[11px]">
+                    {executionTrace.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="rounded border border-zinc-800 bg-[#09090b] p-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-zinc-200">
+                            {entry.endpoint}
+                          </span>
+                          <span
+                            className={
+                              entry.status === "ok"
+                                ? "text-emerald-300"
+                                : entry.status === "unconfigured"
+                                ? "text-zinc-400"
+                                : "text-amber-300"
+                            }
+                          >
+                            {entry.status}
+                          </span>
+                        </div>
+                        <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-zinc-400">
+                          <span className="truncate">
+                            model:{" "}
+                            <span className="text-zinc-200">
+                              {entry.model ?? "—"}
+                            </span>
+                          </span>
+                          <span className="tabular-nums">
+                            outTok:{" "}
+                            <span className="text-zinc-200">
+                              {entry.outputTokens ?? "—"}
+                            </span>
+                          </span>
+                          <span className="tabular-nums">
+                            latency:{" "}
+                            <span className="text-zinc-200">
+                              {entry.latencyMs}ms
+                            </span>
+                          </span>
+                          <span>
+                            cache:{" "}
+                            <span className="text-zinc-200">
+                              {entry.cacheHit === undefined
+                                ? "—"
+                                : entry.cacheHit
+                                ? "hit"
+                                : "miss"}
+                            </span>
+                          </span>
+                          <span className="col-span-2 truncate">
+                            interactionId:{" "}
+                            <span className="text-zinc-200">
+                              {entry.interactionId ?? "—"}
+                            </span>
+                          </span>
+                          <span className="col-span-2 truncate">
+                            fallbackTier:{" "}
+                            <span className="text-zinc-200">
+                              {entry.fallbackTier ?? "—"}
+                            </span>
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -1709,10 +2165,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
       {/* Plain-English Value Banner */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d0d10] px-4 py-2 text-sm text-zinc-100">
-        <p>
-          <span className="font-semibold text-emerald-300">SensePatch:</span>{" "}
-          See and hear how disabled users experience this page, then fix every
-          barrier in one click.
+        <p className="font-medium text-zinc-100">
+          See and hear how disabled users experience this page—auto-fix code
+          and keyboard barriers in one click, and review inferred wording.
         </p>
         <span className="hidden font-mono text-xs text-zinc-300 md:inline">
           1. Experience Barrier → 2. Compile Verified Patch → 3. Export .diff
@@ -1886,65 +2341,181 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           )}
 
           {/* Live screen-reader announcement banner */}
-          {focusStep && (focusStep.node || focusStep.eventNotice) && (
+          {((focusStep && (focusStep.node || focusStep.eventNotice)) ||
+            voiceCommandResult) && (
             <div
               role="status"
               aria-live="polite"
-              className={`flex shrink-0 items-center justify-between gap-3 border-b px-3 py-2 text-sm ${
-                focusStep.isTrapped
+              className={`flex shrink-0 items-start justify-between gap-3 border-b px-3 py-2 text-sm ${
+                focusStep?.isTrapped ||
+                (voiceCommandResult && !voiceCommandResult.matched)
                   ? "border-rose-500/40 bg-rose-950/35"
                   : "border-emerald-500/25 bg-emerald-950/30"
               }`}
             >
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Volume2
-                  className={`h-4 w-4 shrink-0 ${
-                    focusStep.isTrapped ? "text-rose-300" : "text-emerald-400"
-                  }`}
-                  aria-hidden="true"
-                />
-                {focusStep.inModal && (
-                  <span className="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 text-xs font-semibold text-sky-200">
-                    Inside popup
-                  </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                {focusStep && (focusStep.node || focusStep.eventNotice) && (
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Volume2
+                      className={`h-4 w-4 shrink-0 ${
+                        focusStep.isTrapped
+                          ? "text-rose-300"
+                          : "text-emerald-400"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {focusStep.inModal && (
+                      <span className="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 text-xs font-semibold text-sky-200">
+                        Inside popup
+                      </span>
+                    )}
+                    {focusStep.isTrapped && (
+                      <span className="shrink-0 rounded border border-rose-500/50 bg-rose-500/25 px-1.5 py-0.5 text-xs font-bold text-rose-100">
+                        TRAPPED
+                      </span>
+                    )}
+                    {focusStep.eventNotice && (
+                      <span className="text-xs font-semibold text-amber-200">
+                        {focusStep.eventNotice}
+                      </span>
+                    )}
+                    {focusStep.node && (
+                      <span className="truncate font-mono text-xs text-zinc-100">
+                        {focusStep.node.announcement}
+                      </span>
+                    )}
+                    {focusStep.node?.isNameless && (
+                      <span className="shrink-0 rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-rose-200">
+                        No label
+                      </span>
+                    )}
+                    {focusStep.node?.isAmbiguousLink && (
+                      <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-amber-200">
+                        Vague link
+                      </span>
+                    )}
+                  </div>
                 )}
-                {focusStep.isTrapped && (
-                  <span className="shrink-0 rounded border border-rose-500/50 bg-rose-500/25 px-1.5 py-0.5 text-xs font-bold text-rose-100">
-                    TRAPPED
-                  </span>
-                )}
-                {focusStep.eventNotice && (
-                  <span className="text-xs font-semibold text-amber-200">
-                    {focusStep.eventNotice}
-                  </span>
-                )}
-                {focusStep.node && (
-                  <span className="truncate font-mono text-xs text-zinc-100">
-                    {focusStep.node.announcement}
-                  </span>
-                )}
-                {focusStep.node?.isNameless && (
-                  <span className="shrink-0 rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-rose-200">
-                    No label
-                  </span>
-                )}
-                {focusStep.node?.isAmbiguousLink && (
-                  <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-amber-200">
-                    Vague link
-                  </span>
+                {voiceCommandResult && (
+                  <div
+                    className={`flex min-w-0 items-center gap-2 rounded border px-2 py-1 text-xs font-medium ${
+                      voiceCommandResult.matched
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                        : "border-rose-500/45 bg-rose-500/15 text-rose-200"
+                    }`}
+                  >
+                    {voiceCommandResult.matched ? (
+                      <CheckCircle2
+                        className="h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <AlertTriangle
+                        className="h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="min-w-0 break-words">
+                      {voiceCommandResult.actionText}
+                    </span>
+                  </div>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-2 font-mono text-xs text-zinc-200">
+              <div className="flex shrink-0 items-center gap-2 pt-0.5 font-mono text-xs text-zinc-200">
                 {showTechnicalDetails && (
                   <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
                     {ttsStatus === "gemini" ? "Gemini TTS" : "Web Speech"}
                   </span>
                 )}
-                <span className="tabular-nums">
-                  {focusStep.index >= 0
-                    ? `${focusStep.index + 1}/${focusStep.total}`
-                    : `0/${focusStep.total}`}
+                {focusStep && (
+                  <span className="tabular-nums">
+                    {focusStep.index >= 0
+                      ? `${focusStep.index + 1}/${focusStep.total}`
+                      : `0/${focusStep.total}`}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Experience Barrier voice command bar */}
+          {isExperiencing && (
+            <div className="shrink-0 border-b border-zinc-800 bg-[#111113] px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-300">
+                  Voice command
                 </span>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    submitVoiceCommand(voiceCommandInput);
+                  }}
+                  className="flex min-w-0 flex-1 items-center gap-1.5"
+                >
+                  <label htmlFor="voice-command-input" className="sr-only">
+                    Voice command
+                  </label>
+                  <input
+                    id="voice-command-input"
+                    type="text"
+                    value={voiceCommandInput}
+                    onChange={(e) => setVoiceCommandInput(e.target.value)}
+                    placeholder="Type or say a command, e.g. Click Print"
+                    autoComplete="off"
+                    className="min-w-0 flex-1 rounded border border-zinc-700 bg-[#09090b] px-2 py-1 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500/60 focus:outline-none"
+                  />
+                  {speechRecognitionSupported && (
+                    <button
+                      type="button"
+                      onClick={handleToggleVoiceMic}
+                      aria-label={
+                        isListening
+                          ? "Stop voice input"
+                          : "Start voice input"
+                      }
+                      aria-pressed={isListening}
+                      className={`flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium transition-colors ${
+                        isListening
+                          ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                          : "border-zinc-700 bg-[#18181b] text-zinc-200 hover:border-emerald-500/50 hover:text-emerald-200"
+                      }`}
+                    >
+                      {isListening ? (
+                        <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {isListening ? "Listening" : "Mic"}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={!voiceCommandInput.trim()}
+                    className="flex items-center gap-1 rounded border border-emerald-500/50 bg-emerald-500/15 px-2 py-1 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:opacity-40"
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    Send
+                  </button>
+                </form>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-zinc-400">Try:</span>
+                {[
+                  "Click Print",
+                  "Focus Account Number",
+                  "Close popup",
+                ].map((command) => (
+                  <button
+                    key={command}
+                    type="button"
+                    onClick={() => submitVoiceCommand(command)}
+                    className="rounded-full border border-zinc-700 bg-[#18181b] px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition-colors hover:border-emerald-500/50 hover:text-emerald-200"
+                  >
+                    {command}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -2160,11 +2731,65 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 {isCompiling
-                  ? `Patching (${compileElapsedSec.toFixed(1)}s)`
+                  ? `Compiling (${compileElapsedSec.toFixed(1)}s)`
                   : "2. Compile Verified Patch"}
               </button>
             </div>
           </div>
+
+          {/* Live compile progress */}
+          {isCompiling && (
+            <div className="shrink-0 border-b border-zinc-800 bg-[#0c0c0e] px-3 py-2">
+              <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px]">
+                {(
+                  [
+                    { step: 1 as const, label: "Preparing audit" },
+                    { step: 2 as const, label: "Generating fix" },
+                    { step: 3 as const, label: "Re-testing in browser" },
+                    { step: 4 as const, label: "Human-level check" },
+                  ]
+                ).map((item, idx) => {
+                  const active = compileStep === item.step;
+                  const done = compileStep > item.step;
+                  const stepLabel =
+                    item.step === 2 && active
+                      ? `${item.step}. ${item.label} (${compileElapsedSec.toFixed(1)}s)`
+                      : `${item.step}. ${item.label}`;
+                  return (
+                    <li key={item.step} className="flex items-center gap-2">
+                      <span
+                        className={`flex items-center gap-1 ${
+                          active
+                            ? "font-semibold text-emerald-300"
+                            : done
+                            ? "text-zinc-300"
+                            : "text-zinc-500"
+                        }`}
+                      >
+                        {done ? (
+                          <Check
+                            className="h-3 w-3 text-emerald-400"
+                            aria-hidden="true"
+                          />
+                        ) : active ? (
+                          <Loader2
+                            className="h-3 w-3 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        {stepLabel}
+                      </span>
+                      {idx < 3 && (
+                        <span className="text-zinc-600" aria-hidden="true">
+                          →
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          )}
 
           {/* Live Compiler Turn Trace */}
           {patchTurns.length > 0 && (
@@ -2635,12 +3260,18 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                               : `Human-Level Checks (${semanticResult.gates.length} applicable)`}
                           </h2>
                           <span className="font-mono text-xs text-zinc-300">
-                            {semanticResult.skippedGateCount && semanticResult.skippedGateCount > 0
-                              ? `${semanticResult.skippedGateCount} skipped · `
-                              : ""}
-                            {showTechnicalDetails
-                              ? `${semanticResult.mode} · ${semanticResult.latencyMs}ms · 0 out tok`
-                              : `${semanticResult.latencyMs}ms`}
+                            {showTechnicalDetails ? (
+                              <>
+                                {semanticResult.skippedGateCount &&
+                                semanticResult.skippedGateCount > 0
+                                  ? `${semanticResult.skippedGateCount} skipped · `
+                                  : ""}
+                                {`${semanticResult.mode} · ${semanticResult.latencyMs}ms · 0 out tok`}
+                              </>
+                            ) : semanticResult.skippedGateCount &&
+                              semanticResult.skippedGateCount > 0 ? (
+                              `${semanticResult.skippedGateCount} skipped`
+                            ) : null}
                           </span>
                         </div>
                         <p className="mb-2.5 text-xs leading-relaxed text-zinc-300">
@@ -2702,16 +3333,33 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                                       )}
                                     </div>
                                   </div>
-                                  {!gate.passed && gate.reason && (
-                                    <p className="mt-1 pl-6 text-[13px] leading-relaxed text-zinc-200">
-                                      {showTechnicalDetails
-                                        ? gate.reason
-                                        : stripTechnicalJargon(
-                                            formatPlainEnglishGateReason(
-                                              gate.reason
-                                            )
-                                          )}
-                                    </p>
+                                  {!gate.passed && (gate.reason || gate.evidence) && (
+                                    <>
+                                      {gate.reason && (
+                                        <p className="mt-1 pl-6 text-[13px] leading-relaxed text-zinc-200">
+                                          {showTechnicalDetails
+                                            ? gate.reason
+                                            : stripTechnicalJargon(
+                                                formatPlainEnglishGateReason(
+                                                  gate.reason
+                                                )
+                                              )}
+                                        </p>
+                                      )}
+                                      {gate.evidence &&
+                                        (showTechnicalDetails ? (
+                                          <p className="mt-1 break-words pl-6 font-mono text-xs leading-relaxed text-zinc-400">
+                                            Evidence: {gate.evidence}
+                                          </p>
+                                        ) : (
+                                          <p className="mt-1 pl-6 text-xs leading-relaxed text-amber-200/90">
+                                            Hint:{" "}
+                                            {formatPlainEnglishEvidence(
+                                              gate.evidence
+                                            )}
+                                          </p>
+                                        ))}
+                                    </>
                                   )}
                                 </div>
                               );
@@ -2808,6 +3456,15 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                       <FileJson className="h-3.5 w-3.5" aria-hidden="true" />
                       Certificate .json
                     </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadAgentsManifest}
+                      disabled={!auditResult}
+                      className="flex items-center gap-1 rounded border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+                    >
+                      <FileJson className="h-3.5 w-3.5" aria-hidden="true" />
+                      agents.json
+                    </button>
                   </div>
                 </div>
 
@@ -2849,6 +3506,69 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                       </p>
                     </div>
                   )}
+                </div>
+
+                {/* Apply in your workflow */}
+                <div className="shrink-0 rounded-lg border border-zinc-800 bg-[#111113] p-2.5">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-300">
+                      Apply in your workflow
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowSurfacesModal(true)}
+                      className="flex items-center gap-1 rounded border border-zinc-700 bg-[#18181b] px-2 py-0.5 font-mono text-[11px] text-zinc-200 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+                    >
+                      <Terminal className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                      Ext · CLI · MCP
+                    </button>
+                  </div>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {[
+                      {
+                        key: "diff-git-apply",
+                        command: "git apply sensepatch.diff",
+                      },
+                      {
+                        key: "diff-cli-audit",
+                        command:
+                          "node cli/sensepatch.mjs audit index.html --fail-on-error",
+                      },
+                    ].map(({ key, command }) => (
+                      <div
+                        key={key}
+                        className="flex min-w-0 items-center justify-between gap-2 rounded border border-zinc-800 bg-[#09090b] px-2 py-1"
+                      >
+                        <code className="min-w-0 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-emerald-300">
+                          {command}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => handleCopySurface(key, command)}
+                          aria-label={`Copy command: ${command}`}
+                          className="flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-[#18181b] px-1.5 py-0.5 font-mono text-[11px] text-zinc-200 hover:bg-zinc-800"
+                        >
+                          {copiedSurfaceKey === key ? (
+                            <>
+                              <Check
+                                className="h-3 w-3 text-emerald-400"
+                                aria-hidden="true"
+                              />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Clipboard
+                                className="h-3 w-3"
+                                aria-hidden="true"
+                              />
+                              Copy
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}

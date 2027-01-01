@@ -76,13 +76,26 @@ test.describe("SensePatch Studio E2E", () => {
     const experienceBtn = page.getByRole("button", { name: /Experience Barrier/i });
     await expect(experienceBtn).toBeVisible();
     await experienceBtn.click();
+    // Experience Barrier mode is active before any patch is compiled
+    await expect(
+      page.getByRole("button", { name: /Stop Experience Barrier mode/i })
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /Next \(Tab\)/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Activate \(Enter\)/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Try Escape/i })).toBeVisible();
+    const voiceCommandInput = page.getByLabel(/^Voice command$/i);
+    await expect(voiceCommandInput).toBeVisible();
     await expect(
       page.getByText(/No label|Vague link|button|link|input/i).first()
     ).toBeVisible({ timeout: 10_000 });
 
+    const banner = page.getByRole("status");
+    // Utility Aid's pre-patch Print control is an unlabeled icon button, so Click Print fails safely
+    await page.getByRole("button", { name: /^Click Print$/i }).click();
+    await expect(banner).toContainText(/Voice command failed/i, { timeout: 5_000 });
+
     const nextTabBtn = page.getByRole("button", { name: /Next \(Tab\)/i });
     const activateBtn = page.getByRole("button", { name: /Activate \(Enter\)/i });
-    const banner = page.getByRole("status");
     for (let i = 0; i < 8; i += 1) {
       const text = (await banner.textContent()) ?? "";
       if (/Review Cutoff Rules/i.test(text)) break;
@@ -140,6 +153,14 @@ test.describe("SensePatch Studio E2E", () => {
     await page.getByRole("button", { name: /\.diff/i }).first().click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/\.diff$/i);
+
+    // agents.json export button downloads a JSON manifest with a descriptive filename
+    const agentsDownloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: /agents\.json/i }).click();
+    const agentsDownload = await agentsDownloadPromise;
+    const agentsFilename = agentsDownload.suggestedFilename();
+    expect(agentsFilename).toMatch(/\.json$/i);
+    expect(agentsFilename).toMatch(/agents\.json$/i);
 
     // 7. Zero uncaught console.error / pageerror / focus-without-user-activation events
     expect(pageErrors).toEqual([]);

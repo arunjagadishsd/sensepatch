@@ -275,6 +275,45 @@ describe("API routes", () => {
       expect(body.needsHumanReview).toEqual([]);
     });
 
+    it("requires full WCAG APG keyboard handling for patched modals", async () => {
+      mockState.configured = true;
+      const html =
+        '<html lang="en"><body><main><h1>Test</h1><button type="button">Open</button></main></body></html>';
+      mockInteractionsCreate.mockResolvedValueOnce({
+        id: "interaction-dialog-prompt-1",
+        output_text: JSON.stringify({
+          summary: "Updated modal keyboard handling",
+          rationale: [],
+          patchedHtml: html,
+        }),
+      });
+
+      const res = await postCompilePatch(
+        jsonRequest("http://localhost:3000/api/compile-patch", {
+          html,
+          turn: 1,
+          focusTraps: [
+            {
+              id: "modal-trap-0",
+              selector: "#dialog",
+              title: "Modal blocks Escape & traps focus",
+              description: "Escape keydown is defaultPrevented.",
+              blocksEscape: true,
+              blocksTabEscape: true,
+              hasFocusableClose: false,
+            },
+          ],
+        })
+      );
+      expect(res.status).toBe(200);
+      const sentPrompt = (mockInteractionsCreate.mock.calls[0]?.[0] as { input: string }).input;
+      expect(sentPrompt).toContain("full WCAG APG keyboard behavior");
+      expect(sentPrompt).toMatch(/Tab on the last focusable control wraps to the first/);
+      expect(sentPrompt).toMatch(/Shift\+Tab on the first wraps to the last/);
+      expect(sentPrompt).toContain("Escape closes the dialog and restores focus to the previously focused opener");
+      expect(sentPrompt).toContain('<button type="button">');
+    });
+
     it("instructs model to avoid duplicating preceding link phrases and strips code jargon in plain-English outputs", async () => {
       mockState.configured = true;
       const originalHtml =
@@ -346,6 +385,65 @@ describe("API routes", () => {
       // Ensures replaced vague link and added status label are auto-added to needsHumanReview.
       expect(body.needsHumanReview.some((i) => i.suggestion === "View sample documents")).toBe(true);
       expect(body.needsHumanReview.some((i) => i.target === "Status labels")).toBe(true);
+    });
+
+    it("attaches concise backed evidence to failing semantic gates and trusts explicit tree signals in the prompt", async () => {
+      mockState.configured = true;
+      const answers: Record<string, unknown> = {};
+      for (const gate of WCAG_GATES) {
+        answers[gate.id] = gate.type === "noul" ? { noul: true } : { score: 2 };
+      }
+      answers.link_ambiguous_text = { noul: false, confidence: 0.95 };
+      answers.color_only_status_cue = { noul: false, confidence: 0.93 };
+      answers.hierarchy_landmark_coherence = { score: 1 };
+      answers.cognitive_label_comprehension = { score: 1 };
+      mockDecisionsCreate.mockResolvedValueOnce({
+        answers,
+        usage: { total_input_tokens: 400, total_output_tokens: 0 },
+      });
+
+      const tree = [
+        "html[lang=en]",
+        "landmarks: NONE",
+        'link "Click here" [AMBIGUOUS]',
+        "status-dots x1 [COLOR-ONLY]",
+        'textbox "Email" [placeholder-only]',
+        'textbox "Name" [labeled]',
+      ].join("\n");
+
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: tree,
+          htmlHash: "unit-test-evidence-signals-1",
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await readJson<{
+        gates: Array<{ id: string; passed: boolean; evidence?: string }>;
+      }>(res);
+      const byId = new Map(body.gates.map((gate) => [gate.id, gate]));
+      expect(byId.get("link_ambiguous_text")!.evidence).toBe(
+        'Observed: link "Click here" [AMBIGUOUS]'
+      );
+      expect(byId.get("color_only_status_cue")!.evidence).toBe(
+        "Observed: status-dots [COLOR-ONLY]"
+      );
+      expect(byId.get("hierarchy_landmark_coherence")!.evidence).toBe(
+        "Observed: landmarks: NONE"
+      );
+      expect(byId.get("cognitive_label_comprehension")!.evidence).toBe(
+        'Observed: textbox "Email" [placeholder-only]'
+      );
+      expect(body.gates.find((gate) => gate.passed)?.evidence).toBeUndefined();
+
+      const call = mockDecisionsCreate.mock.calls[0]?.[0] as {
+        input: Array<{ type: string; text?: string }>;
+      };
+      const textInput = call.input.find((entry) => entry.type === "text")?.text ?? "";
+      expect(textInput).toContain("landmarks: lines list existing landmarks");
+      expect(textInput).toContain("[labeled]");
+      expect(textInput).toContain("[placeholder-only]");
+      expect(textInput).toContain(tree);
     });
 
     it("filters out inapplicable semantic gates when document features omit forms, modals, images, and deadlines", async () => {
@@ -483,6 +581,65 @@ describe("API routes", () => {
       const wavBase64 = "UklGRiQAAABXQVZF";
       const unchanged = ensureBrowserPlayableAudio(wavBase64, "audio/wav");
       expect(unchanged).toEqual({ audioBase64: wavBase64, mimeType: "audio/wav" });
+    });
+
+    it("consistently includes model and latencyMs on fresh, cached, and unconfigured responses", async () => {
+      const unconfiguredRes = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", {
+          text: "Unconfigured metadata phrase",
+        })
+      );
+      const unconfigured = await readJson<{
+        configured: boolean;
+        model?: string;
+        latencyMs?: number;
+        fallback?: string;
+        reason?: string;
+      }>(unconfiguredRes);
+      expect(unconfigured.configured).toBe(false);
+      expect(unconfigured.model).toBe("gemini-3.8-flash-tts");
+      expect(unconfigured.latencyMs).toBe(0);
+      expect(unconfigured.fallback).toBe("web_speech");
+      expect(unconfigured.reason).toContain("GEMINI_API_KEY");
+
+      mockState.configured = true;
+      mockInteractionsCreate.mockResolvedValueOnce({
+        id: "v1_tts_metadata_test",
+        output_audio: {
+          type: "audio",
+          data: "UklGRiQAAABXQVZF",
+          mime_type: "audio/wav",
+        },
+      });
+
+      const text = "Metadata consistency phrase unique for cache test";
+      const freshRes = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", { text })
+      );
+      const fresh = await readJson<{
+        model?: string;
+        latencyMs?: number;
+        audioBase64?: string;
+      }>(freshRes);
+      expect(freshRes.status).toBe(200);
+      expect(fresh.model).toBe("gemini-3.8-flash-tts");
+      expect(typeof fresh.latencyMs).toBe("number");
+      expect(fresh.latencyMs!).toBeGreaterThanOrEqual(1);
+      expect(fresh.audioBase64).toBe("UklGRiQAAABXQVZF");
+
+      const cachedRes = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", { text })
+      );
+      const cached = await readJson<{
+        model?: string;
+        latencyMs?: number;
+        audioBase64?: string;
+      }>(cachedRes);
+      expect(cachedRes.status).toBe(200);
+      expect(cached.model).toBe("gemini-3.8-flash-tts");
+      expect(cached.latencyMs).toBe(1);
+      expect(cached.audioBase64).toBe("UklGRiQAAABXQVZF");
+      expect(mockInteractionsCreate).toHaveBeenCalledTimes(1);
     });
 
     it("falls back cleanly to web_speech on 429", async () => {

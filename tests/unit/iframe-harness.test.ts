@@ -193,7 +193,14 @@ function collectMatching(root: MockEl, selector: string): MockEl[] {
   return out;
 }
 
-function createHarnessSandbox(options: { blockEscape?: boolean } = {}) {
+function createHarnessSandbox(
+  options: {
+    blockEscape?: boolean;
+    modalTabHandler?: "none" | "wrap" | "trap";
+    modalControlCount?: number;
+    modalCloseTag?: "button" | "div";
+  } = {}
+) {
   const postedMessages: Array<{ type: string; payload?: Record<string, unknown> }> = [];
   const windowListeners: Record<string, Array<(ev: unknown) => void>> = {};
   const documentListeners: Record<string, Array<(ev: unknown) => void>> = {};
@@ -217,6 +224,13 @@ function createHarnessSandbox(options: { blockEscape?: boolean } = {}) {
         } else {
           modal.style.display = "none";
         }
+      } else if (ev.key === "Tab") {
+        if (options.modalTabHandler === "wrap" || options.modalTabHandler === "trap") {
+          ev.preventDefault();
+          if (options.modalTabHandler === "wrap") {
+            modalUnderstandBtn.focus();
+          }
+        }
       }
     },
   });
@@ -227,15 +241,21 @@ function createHarnessSandbox(options: { blockEscape?: boolean } = {}) {
       modal.style.display = "none";
     },
   });
-  const modalCloseBtn = createMockElement("button", {
+  const closeTag = options.modalCloseTag || "button";
+  const modalCloseBtn = createMockElement(closeTag, {
     id: "modal-close",
     text: "Close",
     classes: ["modal-close"],
-    onClick: () => {
-      modal.style.display = "none";
-    },
+    onClick:
+      closeTag === "button"
+        ? () => {
+            modal.style.display = "none";
+          }
+        : undefined,
   });
-  modal.appendChild(modalUnderstandBtn);
+  if ((options.modalControlCount ?? 2) >= 2) {
+    modal.appendChild(modalUnderstandBtn);
+  }
   modal.appendChild(modalCloseBtn);
 
   const trackFocus = () => {
@@ -372,10 +392,26 @@ function createHarnessSandbox(options: { blockEscape?: boolean } = {}) {
     postedMessages,
     overlays,
     body,
+    getModal: () => modal,
     getModalOpen: () => modal.style.display !== "none",
     getFocusCalls: () => focusCalls,
     sendMessage,
     flushTimers,
+    dispatchWindowKeydown: (init: { key: string; isTrusted?: boolean; shiftKey?: boolean }) => {
+      let prevented = false;
+      const ev = {
+        key: init.key,
+        shiftKey: Boolean(init.shiftKey),
+        isTrusted: init.isTrusted ?? true,
+        preventDefault: () => {
+          prevented = true;
+        },
+      };
+      for (const fn of windowListeners.keydown || []) {
+        fn(ev);
+      }
+      return prevented;
+    },
   };
 }
 
@@ -583,5 +619,340 @@ describe("harness runtime focus restoration, spotlight, and reset", () => {
     expect(h.overlays["blind-backdrop"].style.display).toBe("none");
     expect(h.overlays["highlight-box"].getAttribute("data-spotlight")).toBeNull();
     expect(h.getFocusCalls()).toBe(0);
+  });
+});
+
+interface AuditPayloadShape {
+  focusTraps: Array<Record<string, unknown>>;
+  modalVerification?: Array<Record<string, unknown>>;
+  hasModalOpen: boolean;
+  compactA11yTree: string;
+  estimatedA11yTokens: number;
+}
+
+function openModalThroughWalker(h: ReturnType<typeof createHarnessSandbox>) {
+  h.sendMessage({ type: "WALK_FOCUS", index: 4 });
+  h.flushTimers();
+  h.sendMessage({ type: "ACTIVATE_CURRENT" });
+  h.flushTimers();
+}
+
+function runAuditNow(h: ReturnType<typeof createHarnessSandbox>): AuditPayloadShape {
+  h.sendMessage({ type: "RUN_AUDIT" });
+  const result = [...h.postedMessages].reverse().find((m) => m.type === "AUDIT_RESULT");
+  return result?.payload as unknown as AuditPayloadShape;
+}
+
+function lastVoiceResult(h: ReturnType<typeof createHarnessSandbox>) {
+  return [...h.postedMessages].reverse().find((m) => m.type === "VOICE_COMMAND_RESULT")?.payload as
+    | Record<string, unknown>
+    | undefined;
+}
+
+describe("modal behavioral verification", () => {
+  it("passes a valid APG wrapping dialog and restores its open state after probing", () => {
+    const h = createHarnessSandbox({ modalTabHandler: "wrap" });
+    h.flushTimers();
+    openModalThroughWalker(h);
+    expect(h.getModalOpen()).toBe(true);
+
+    const audit = runAuditNow(h);
+    expect(audit.hasModalOpen).toBe(true);
+    expect(audit.focusTraps).toHaveLength(0);
+    expect(audit.modalVerification).toEqual([
+      {
+        selector: "#rules-modal",
+        hasFocusableClose: true,
+        escapeCloses: true,
+        focusContainment: true,
+        noEscapeTrap: true,
+      },
+    ]);
+    expect(h.getModalOpen()).toBe(true);
+    expect(h.getFocusCalls()).toBe(0);
+  });
+
+  it("flags blocked Escape as a trap while preserving the open modal", () => {
+    const h = createHarnessSandbox({ blockEscape: true });
+    h.flushTimers();
+    openModalThroughWalker(h);
+
+    const audit = runAuditNow(h);
+    expect(audit.focusTraps).toHaveLength(1);
+    expect(audit.focusTraps[0]).toMatchObject({
+      selector: "#rules-modal",
+      blocksEscape: true,
+      blocksTabEscape: false,
+      hasFocusableClose: true,
+    });
+    expect(audit.modalVerification?.[0]).toMatchObject({
+      selector: "#rules-modal",
+      hasFocusableClose: true,
+      escapeCloses: false,
+      focusContainment: false,
+      noEscapeTrap: false,
+    });
+    expect(h.getModalOpen()).toBe(true);
+    expect(h.getFocusCalls()).toBe(0);
+  });
+
+  it("flags Tab interception when fewer than two focusable controls exist", () => {
+    const h = createHarnessSandbox({ modalControlCount: 1, modalTabHandler: "trap" });
+    h.flushTimers();
+    openModalThroughWalker(h);
+
+    const audit = runAuditNow(h);
+    expect(audit.focusTraps).toHaveLength(1);
+    expect(audit.focusTraps[0]).toMatchObject({
+      blocksEscape: false,
+      blocksTabEscape: true,
+      hasFocusableClose: true,
+    });
+    expect(audit.modalVerification?.[0]).toMatchObject({
+      hasFocusableClose: true,
+      escapeCloses: true,
+      focusContainment: false,
+      noEscapeTrap: true,
+    });
+    expect(h.getModalOpen()).toBe(true);
+  });
+
+  it("flags a non-button close control even when Escape dismisses the dialog", () => {
+    const h = createHarnessSandbox({ modalCloseTag: "div" });
+    h.flushTimers();
+    openModalThroughWalker(h);
+
+    const audit = runAuditNow(h);
+    expect(audit.focusTraps).toHaveLength(1);
+    expect(audit.focusTraps[0]).toMatchObject({
+      blocksEscape: false,
+      hasFocusableClose: false,
+    });
+    expect(audit.modalVerification?.[0]).toMatchObject({
+      hasFocusableClose: false,
+      escapeCloses: true,
+      focusContainment: false,
+      noEscapeTrap: true,
+    });
+    expect(h.getModalOpen()).toBe(true);
+  });
+
+  it("ignores concealed dialogs during audit and walker probing", () => {
+    const h = createHarnessSandbox({ blockEscape: true });
+    h.flushTimers();
+
+    const audit = runAuditNow(h);
+    expect(audit.hasModalOpen).toBe(false);
+    expect(audit.focusTraps).toHaveLength(0);
+    expect(audit.modalVerification).toEqual([]);
+    expect(h.getModalOpen()).toBe(false);
+    expect(h.getFocusCalls()).toBe(0);
+  });
+
+  it("keeps the real keyboard walker modal open after trap probing", () => {
+    const h = createHarnessSandbox({ modalTabHandler: "wrap" });
+    h.flushTimers();
+    openModalThroughWalker(h);
+
+    h.sendMessage({ type: "WALK_FOCUS", direction: "reset" });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(true);
+    const lastStep = [...h.postedMessages].reverse().find((m) => m.type === "FOCUS_STEP");
+    expect(lastStep?.payload?.inModal).toBe(true);
+    expect(lastStep?.payload?.isTrapped).toBe(false);
+    expect(h.getFocusCalls()).toBe(0);
+  });
+});
+
+describe("compact accessibility tree landmarks and input annotations", () => {
+  it("emits present landmarks and labeled vs placeholder-only inputs within budget", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    h.body.appendChild(createMockElement("header"));
+    h.body.appendChild(createMockElement("main"));
+    h.body.appendChild(createMockElement("footer"));
+    h.body.appendChild(
+      createMockElement("input", {
+        id: "email-input",
+        attrs: { type: "email", "aria-label": "Email" },
+      })
+    );
+    h.body.appendChild(
+      createMockElement("input", {
+        id: "phone-input",
+        attrs: { type: "tel", placeholder: "Phone number" },
+      })
+    );
+
+    const audit = runAuditNow(h);
+    const tree = audit.compactA11yTree;
+    expect(tree).toContain("landmarks: header, main, footer");
+    expect(tree).toContain('textbox "Email" [labeled]');
+    expect(tree).toContain("textbox [placeholder-only]");
+    expect(tree.length).toBeLessThanOrEqual(1000);
+    expect(Math.ceil(tree.length / 4)).toBeLessThanOrEqual(270);
+    expect(audit.estimatedA11yTokens).toBe(Math.ceil(tree.length / 4));
+  });
+
+  it("reports landmarks: NONE when no landmarks exist", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    const audit = runAuditNow(h);
+    expect(audit.compactA11yTree).toContain("landmarks: NONE");
+  });
+
+  it("retains landmark and input signals while trimming the tree under maxChars", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    for (let i = 0; i < 45; i++) {
+      h.body.appendChild(
+        createMockElement("button", {
+          id: "bulk-btn-" + i,
+          text: "Bulk Action Number " + i + " With A Very Long Label",
+        })
+      );
+    }
+    h.body.appendChild(createMockElement("main"));
+    h.body.appendChild(
+      createMockElement("input", {
+        id: "late-input",
+        attrs: { type: "text", placeholder: "Late placeholder" },
+      })
+    );
+
+    const audit = runAuditNow(h);
+    const tree = audit.compactA11yTree;
+    expect(tree).toContain("landmarks: main");
+    expect(tree).toContain("textbox [placeholder-only]");
+    expect(tree.length).toBeLessThanOrEqual(1000);
+    expect(Math.ceil(tree.length / 4)).toBeLessThanOrEqual(270);
+  });
+});
+
+describe("trusted blind-keyboard Enter activation", () => {
+  it("activates the current control on trusted Enter and ignores untrusted Enter", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    h.sendMessage({ type: "SET_VISION_FILTER", mode: "blind-keyboard" });
+    h.sendMessage({ type: "WALK_FOCUS", index: 0 });
+    h.flushTimers();
+
+    const untrustedPrevented = h.dispatchWindowKeydown({ key: "Enter", isTrusted: false });
+    expect(untrustedPrevented).toBe(false);
+    h.flushTimers();
+
+    const prevented = h.dispatchWindowKeydown({ key: "Enter", isTrusted: true });
+    expect(prevented).toBe(true);
+    h.flushTimers();
+
+    const lastStep = [...h.postedMessages].reverse().find((m) => m.type === "FOCUS_STEP");
+    expect(lastStep?.payload?.eventNotice).toBe('Activated button "Print".');
+    expect(h.getFocusCalls()).toBe(0);
+  });
+});
+
+describe("voice command matching and activation", () => {
+  it("fails for an unreachable modal control before the modal opens, then succeeds after opening", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: 'click "I Understand"' });
+    expect(lastVoiceResult(h)).toMatchObject({
+      command: 'click "I Understand"',
+      matched: false,
+      actionText: 'Voice command failed: no control is named "I Understand" (unlabeled or unreachable).',
+    });
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: 'open "Review Cutoff Rules"' });
+    expect(lastVoiceResult(h)).toMatchObject({
+      command: 'open "Review Cutoff Rules"',
+      matched: true,
+      actionText: 'Voice command succeeded: activated "Review Cutoff Rules".',
+      selector: "#review-cutoff-btn",
+      accessibleName: "Review Cutoff Rules",
+    });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(true);
+
+    const openStep = [...h.postedMessages].reverse().find((m) => m.type === "FOCUS_STEP");
+    expect(openStep?.payload?.inModal).toBe(true);
+    expect(openStep?.payload?.modalTitle).toBe("Cutoff Rules");
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: 'press "I Understand"' });
+    expect(lastVoiceResult(h)).toMatchObject({
+      command: 'press "I Understand"',
+      matched: true,
+      actionText: 'Voice command succeeded: activated "I Understand".',
+      selector: "#modal-understand",
+      accessibleName: "I Understand",
+    });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(false);
+
+    const closeStep = [...h.postedMessages].reverse().find((m) => m.type === "FOCUS_STEP");
+    expect(closeStep?.payload?.inModal).toBe(false);
+    expect(closeStep?.payload?.index).toBe(4);
+    expect((closeStep?.payload?.node as { selector?: string })?.selector).toBe("#review-cutoff-btn");
+  });
+
+  it("rejects ambiguous labels, raw ids, and svg path-like labels", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    h.body.appendChild(createMockElement("button", { id: "dup-1", text: "Duplicate" }));
+    h.body.appendChild(createMockElement("button", { id: "dup-2", text: "Duplicate" }));
+    h.body.appendChild(
+      createMockElement("button", { id: "raw-id", attrs: { "aria-label": "#raw-id" } })
+    );
+    h.body.appendChild(
+      createMockElement("button", {
+        id: "path-label",
+        attrs: { "aria-label": "M10 20 L30 40" },
+      })
+    );
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: "click Duplicate" });
+    expect(lastVoiceResult(h)?.matched).toBe(false);
+    expect(lastVoiceResult(h)?.actionText).toBe(
+      'Voice command failed: no control is named "Duplicate" (unlabeled or unreachable).'
+    );
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: "click #raw-id" });
+    expect(lastVoiceResult(h)?.matched).toBe(false);
+    expect(lastVoiceResult(h)?.actionText).toBe(
+      'Voice command failed: no control is named "#raw-id" (unlabeled or unreachable).'
+    );
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: 'click "M10 20 L30 40"' });
+    expect(lastVoiceResult(h)?.matched).toBe(false);
+  });
+
+  it("highlights inputs and focuses them under suppressed focus without clicking", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    let clicks = 0;
+    let focuses = 0;
+    h.body.appendChild(
+      createMockElement("input", {
+        id: "voice-email",
+        attrs: { type: "email", "aria-label": "Email" },
+        onClick: () => {
+          clicks++;
+        },
+        onFocus: () => {
+          focuses++;
+        },
+      })
+    );
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: 'focus "Email"' });
+    expect(lastVoiceResult(h)).toMatchObject({
+      matched: true,
+      actionText: 'Voice command succeeded: activated "Email".',
+      selector: "#voice-email",
+      accessibleName: "Email",
+    });
+    expect(clicks).toBe(0);
+    expect(focuses).toBe(0);
+    expect(h.overlays["highlight-box"].style.display).toBe("block");
   });
 });

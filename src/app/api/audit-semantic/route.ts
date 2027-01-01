@@ -11,6 +11,10 @@ import {
 import {
   buildDecisionQuestions,
   enforceTokenBudget,
+  estimateTokens,
+  ESTIMATED_IMAGE_TOKENS,
+  ESTIMATED_QUESTIONS_TOKENS,
+  MAX_DECISION_INPUT_TOKENS,
   getApplicableGates,
   WCAG_GATES,
   type WcagGateDefinition,
@@ -68,9 +72,172 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+interface TreeSignals {
+  landmarksLine?: string;
+  ambiguousLinks: string[];
+  namelessControls: string[];
+  colorOnlyStatus?: string;
+  noAltImages: string[];
+  filenameAltImages: string[];
+  genericAltImages: string[];
+  modalTraps: string[];
+  modalEscapeBlocks: string[];
+  modalNonfocusableClose: string[];
+  placeholderOnlyFields: string[];
+  labeledFields: string[];
+  rawUrlLinks: string[];
+  duplicateGenericLink?: string;
+}
+
+function normalizeSignalLine(line: string): string {
+  return line.replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+function extractTreeSignals(tree: string): TreeSignals {
+  const signals: TreeSignals = {
+    ambiguousLinks: [],
+    namelessControls: [],
+    noAltImages: [],
+    filenameAltImages: [],
+    genericAltImages: [],
+    modalTraps: [],
+    modalEscapeBlocks: [],
+    modalNonfocusableClose: [],
+    placeholderOnlyFields: [],
+    labeledFields: [],
+    rawUrlLinks: [],
+  };
+
+  const genericLabels = new Map<string, string>();
+  const lines = tree
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  for (const rawLine of lines) {
+    const line = normalizeSignalLine(rawLine);
+    const landmarkMatch = rawLine.match(/^landmarks:\s*(.*)$/i);
+    if (landmarkMatch) {
+      const value = landmarkMatch[1].trim();
+      signals.landmarksLine =
+        !value || /^(none|\[?\]?|\(none\))$/i.test(value)
+          ? "landmarks: NONE"
+          : `landmarks: ${value}`;
+      continue;
+    }
+
+    if (/\[ambiguous\]/i.test(rawLine)) {
+      signals.ambiguousLinks.push(line);
+    }
+    if (/\[nameless\]/i.test(rawLine)) {
+      signals.namelessControls.push(line);
+    }
+    if (/\[color-only\]/i.test(rawLine)) {
+      signals.colorOnlyStatus = "status-dots [COLOR-ONLY]";
+    }
+    if (/\[labeled\]/i.test(rawLine)) {
+      signals.labeledFields.push(line);
+    }
+    if (/\[placeholder-only\]/i.test(rawLine)) {
+      signals.placeholderOnlyFields.push(line);
+    }
+    if (/^img\b/i.test(rawLine)) {
+      if (/\[no-alt\]/i.test(rawLine)) signals.noAltImages.push(line);
+      if (/\[filename-alt\]/i.test(rawLine)) signals.filenameAltImages.push(line);
+      const altMatch = rawLine.match(/alt="([^"]*)"/i);
+      const alt = altMatch?.[1]?.trim() ?? "";
+      if (/^(image|photo|graphic|icon|logo|picture|banner)$/i.test(alt)) {
+        signals.genericAltImages.push(line);
+      }
+    }
+    if (/^modal\b/i.test(rawLine)) {
+      if (/\[tab-trap\]/i.test(rawLine)) signals.modalTraps.push(line);
+      if (/\[blocks-esc\]/i.test(rawLine)) {
+        signals.modalEscapeBlocks.push(line);
+        signals.modalTraps.push(line);
+      }
+      if (/\[nonfocusable-close\]/i.test(rawLine)) {
+        signals.modalNonfocusableClose.push(line);
+      }
+    }
+
+    const linkMatch = rawLine.match(/^link\b(?:\s+"([^"]*)")?/i);
+    if (linkMatch) {
+      const label = (linkMatch[1] ?? "").trim();
+      if (/^(https?:\/\/|www\.|\/)/i.test(label)) {
+        signals.rawUrlLinks.push(line);
+      }
+      if (label && /^(click here|read more|learn more|more|here|view|details|info)$/i.test(label)) {
+        const key = label.toLowerCase();
+        if (genericLabels.has(key) && !signals.duplicateGenericLink) {
+          signals.duplicateGenericLink = line;
+        } else {
+          genericLabels.set(key, line);
+        }
+      }
+    }
+  }
+
+  return signals;
+}
+
+function attachGateEvidence(
+  item: SemanticGateItem,
+  signals: TreeSignals,
+): SemanticGateItem {
+  if (item.passed) return item;
+  const observed = (line: string | undefined): string | undefined =>
+    line ? `Observed: ${normalizeSignalLine(line)}` : undefined;
+
+  let evidence: string | undefined;
+  switch (item.id) {
+    case "link_ambiguous_text":
+      evidence = observed(signals.ambiguousLinks[0]);
+      break;
+    case "link_generic_learn_more":
+      evidence = observed(signals.duplicateGenericLink);
+      break;
+    case "link_raw_url_label":
+      evidence = observed(signals.rawUrlLinks[0]);
+      break;
+    case "color_only_status_cue":
+      evidence = observed(signals.colorOnlyStatus);
+      break;
+    case "alt_no_filename_text":
+      evidence = observed(signals.filenameAltImages[0]);
+      break;
+    case "alt_no_generic_placeholder":
+      evidence = observed(signals.genericAltImages[0]);
+      break;
+    case "icon_controls_named":
+      evidence = observed(signals.namelessControls[0]);
+      break;
+    case "focus_no_modal_trap":
+      evidence = observed(signals.modalTraps[0]);
+      break;
+    case "focus_escape_dismissal":
+      evidence = observed(signals.modalEscapeBlocks[0]);
+      break;
+    case "focus_close_control_focusable":
+      evidence = observed(signals.modalNonfocusableClose[0]);
+      break;
+    case "hierarchy_landmark_coherence":
+      evidence = observed(signals.landmarksLine);
+      break;
+    case "cognitive_label_comprehension":
+      evidence = observed(signals.placeholderOnlyFields[0]);
+      break;
+    default:
+      evidence = undefined;
+  }
+
+  return evidence ? { ...item, evidence } : item;
+}
+
 function parseGateAnswer(
   gate: WcagGateDefinition,
   rawAnswer: unknown,
+  signals: TreeSignals,
 ): SemanticGateItem {
   const answer =
     rawAnswer && typeof rawAnswer === "object"
@@ -96,19 +263,22 @@ function parseGateAnswer(
         ? Math.round(clamp01(answer.confidence) * 100)
         : null;
 
-    return {
-      id: gate.id,
-      wcagCriterion: gate.wcagCriterion,
-      label: gate.label,
-      category: gate.category,
-      type: "noul",
-      probability,
-      passed,
-      severity: gate.severity,
-      reason: passed
-        ? `Passed (${pct}% compliant${confidence !== null ? `, ${confidence}% confidence` : ""})`
-        : `${gate.falseDescription ?? "Accessibility issue detected."} (${pct}% compliant)`,
-    };
+    return attachGateEvidence(
+      {
+        id: gate.id,
+        wcagCriterion: gate.wcagCriterion,
+        label: gate.label,
+        category: gate.category,
+        type: "noul",
+        probability,
+        passed,
+        severity: gate.severity,
+        reason: passed
+          ? `Passed (${pct}% compliant${confidence !== null ? `, ${confidence}% confidence` : ""})`
+          : `${gate.falseDescription ?? "Accessibility issue detected."} (${pct}% compliant)`,
+      },
+      signals,
+    );
   }
 
   // Score rubric (0..3)
@@ -143,18 +313,37 @@ function parseGateAnswer(
     gate.scoreCriteria?.[levelIndex] ??
     `Score ${roundedScore.toFixed(1)}/3`;
 
-  return {
-    id: gate.id,
-    wcagCriterion: gate.wcagCriterion,
-    label: gate.label,
-    category: gate.category,
-    type: "score",
-    probability,
-    score: roundedScore,
-    passed,
-    severity: gate.severity,
-    reason: `Score ${roundedScore.toFixed(1)}/3 — ${legendText}`,
-  };
+  return attachGateEvidence(
+    {
+      id: gate.id,
+      wcagCriterion: gate.wcagCriterion,
+      label: gate.label,
+      category: gate.category,
+      type: "score",
+      probability,
+      score: roundedScore,
+      passed,
+      severity: gate.severity,
+      reason: `Score ${roundedScore.toFixed(1)}/3 — ${legendText}`,
+    },
+    signals,
+  );
+}
+
+function fitDecisionPromptText(
+  prefix: string,
+  tree: string,
+  maxTokens: number,
+): { tree: string; text: string } {
+  let candidate = tree;
+  let text = `${prefix}${candidate}`;
+  while (estimateTokens(text) > maxTokens && candidate.length > 0) {
+    const overflowTokens = estimateTokens(text) - maxTokens;
+    const nextLength = Math.max(0, candidate.length - overflowTokens * 4 - 4);
+    candidate = nextLength > 0 ? `${candidate.slice(0, nextLength)}...` : "";
+    text = `${prefix}${candidate}`;
+  }
+  return { tree: candidate, text };
 }
 
 export async function OPTIONS(): Promise<NextResponse> {
@@ -226,6 +415,19 @@ export async function POST(
     : "a11y-tree-only";
 
   const budget = enforceTokenBudget(compactA11yTree, hasImage);
+  const treeSignals = extractTreeSignals(budget.trimmedTree);
+  const treeGuidance =
+    "Trust explicit tree signals: landmarks: lines list existing landmarks; [labeled] means a control already has a label; [placeholder-only] means no persistent label. Do not report existing landmarks or labeled controls as missing.";
+  const promptPrefix = `Audit this UI snapshot for WCAG 2.2 AA semantic accessibility.\nMode: ${mode}\n${treeGuidance}\nCompact A11y Tree:\n`;
+  const maxPromptTokens =
+    MAX_DECISION_INPUT_TOKENS -
+    (hasImage ? ESTIMATED_IMAGE_TOKENS : 0) -
+    ESTIMATED_QUESTIONS_TOKENS;
+  const fittedPrompt = fitDecisionPromptText(
+    promptPrefix,
+    budget.trimmedTree,
+    maxPromptTokens,
+  );
   const applicableGates = getApplicableGates(features);
   const skippedGateCount = WCAG_GATES.length - applicableGates.length;
 
@@ -262,7 +464,7 @@ export async function POST(
   }
   input.push({
     type: "text",
-    text: `Audit this UI snapshot for WCAG 2.2 AA semantic accessibility.\nMode: ${mode}\nCompact A11y Tree:\n${budget.trimmedTree}`,
+    text: fittedPrompt.text,
   });
 
   const questions = buildDecisionQuestions(applicableGates);
@@ -278,7 +480,7 @@ export async function POST(
     const answers = response.answers ?? {};
 
     const gates: SemanticGateItem[] = applicableGates.map((gate) =>
-      parseGateAnswer(gate, answers[gate.id]),
+      parseGateAnswer(gate, answers[gate.id], treeSignals),
     );
     const failingGateIds = gates
       .filter((gate) => !gate.passed)

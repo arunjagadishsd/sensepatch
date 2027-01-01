@@ -228,6 +228,8 @@ export async function POST(
     return withCors(NextResponse.json(
       {
         configured: false,
+        model: MODELS.TTS,
+        latencyMs: 0,
         fallback: "web_speech",
         reason: "GEMINI_API_KEY is not configured.",
       },
@@ -240,6 +242,8 @@ export async function POST(
     return withCors(NextResponse.json(
       {
         configured: false,
+        model: MODELS.TTS,
+        latencyMs: 0,
         fallback: "web_speech",
         reason: "GEMINI_API_KEY is not configured.",
       },
@@ -260,6 +264,7 @@ export async function POST(
     return withCors(NextResponse.json(
       {
         ...cached,
+        model: cached.model ?? MODELS.TTS,
         latencyMs: 1,
       },
       { status: 200 },
