@@ -6,13 +6,16 @@ import type {
 
 export type HarnessInboundMessage =
   | { type: "RUN_AUDIT" }
-  | { type: "HIGHLIGHT_SELECTOR"; selector: string }
+  | { type: "HIGHLIGHT_SELECTOR"; selector: string; label?: string }
   | { type: "CLEAR_HIGHLIGHT" }
   | {
       type: "WALK_FOCUS";
       index?: number;
       direction?: "next" | "prev" | "reset";
+      eventNotice?: string;
     }
+  | { type: "ACTIVATE_CURRENT" }
+  | { type: "SEND_ESCAPE" }
   | { type: "SET_VISION_FILTER"; mode: VisionLensMode };
 
 export type HarnessOutboundMessage =
@@ -23,6 +26,11 @@ export type HarnessOutboundMessage =
         index: number;
         total: number;
         node: FocusNodeItem | null;
+        inModal?: boolean;
+        modalTitle?: string;
+        isTrapped?: boolean;
+        trapReason?: string;
+        eventNotice?: string;
       };
     };
 
@@ -111,8 +119,116 @@ const HARNESS_RUNTIME_SCRIPT = `
 
   var cachedFocusNodes = [];
   var currentFocusIndex = -1;
+  var lastWalkModal = null;
   var activeVisionMode = "default";
   var activeHighlightEl = null;
+  var isProbing = false;
+
+  function withSuppressedFocus(fn) {
+    var origFocus = HTMLElement.prototype.focus;
+    var prevProbing = isProbing;
+    isProbing = true;
+    try {
+      HTMLElement.prototype.focus = function () {};
+      return fn();
+    } finally {
+      HTMLElement.prototype.focus = origFocus;
+      isProbing = prevProbing;
+    }
+  }
+
+  function getOpenModal() {
+    var modals = document.querySelectorAll('[role="dialog"], .modal, [data-modal]');
+    for (var i = 0; i < modals.length; i++) {
+      var m = modals[i];
+      if (isOverlayNode(m)) continue;
+      if (isVisible(m)) return m;
+    }
+    return null;
+  }
+
+  function getModalTitle(modal) {
+    if (!modal) return "Popup";
+    var labelledBy = modal.getAttribute("aria-labelledby");
+    if (labelledBy) {
+      var ids = labelledBy.trim().split(/\\s+/);
+      var parts = ids
+        .map(function (id) {
+          var node = document.getElementById(id);
+          return node ? (node.textContent || "").replace(/\\s+/g, " ").trim() : "";
+        })
+        .filter(Boolean);
+      if (parts.length > 0) return parts.join(" ");
+    }
+    var ariaLabel = modal.getAttribute("aria-label");
+    if (ariaLabel && ariaLabel.trim()) return ariaLabel.trim();
+    var h = modal.querySelector("h1, h2, h3");
+    if (h && h.textContent && h.textContent.trim()) {
+      return h.textContent.replace(/\\s+/g, " ").trim().slice(0, 60);
+    }
+    return "Popup";
+  }
+
+  function probeModalTrapState(modal) {
+    if (!modal) {
+      return {
+        blocksEscape: false,
+        blocksTabEscape: false,
+        hasFocusableClose: true,
+        isTrapped: false,
+        trapReason: ""
+      };
+    }
+    var escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      code: "Escape",
+      bubbles: true,
+      cancelable: true
+    });
+    var focusables = Array.prototype.filter.call(
+      modal.querySelectorAll(FOCUSABLE_SELECTOR),
+      function (el) {
+        return !el.hasAttribute("disabled") && el.getAttribute("tabindex") !== "-1";
+      }
+    );
+    var tabTarget = focusables.length > 0 ? focusables[focusables.length - 1] : modal;
+    var tabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      code: "Tab",
+      bubbles: true,
+      cancelable: true
+    });
+    withSuppressedFocus(function () {
+      modal.dispatchEvent(escapeEvent);
+      tabTarget.dispatchEvent(tabEvent);
+    });
+    var blocksEscape = escapeEvent.defaultPrevented;
+    var blocksTabEscape = tabEvent.defaultPrevented;
+    var closeCandidates = modal.querySelectorAll('.modal-close, [class*="close"], [data-close]');
+    var hasFocusableClose = true;
+    for (var j = 0; j < closeCandidates.length; j++) {
+      var c = closeCandidates[j];
+      var cTag = c.tagName.toLowerCase();
+      var cTab = c.getAttribute("tabindex");
+      var isNativeFocusable = cTag === "button" || (cTag === "a" && c.hasAttribute("href")) || cTab === "0";
+      if (!isNativeFocusable) {
+        hasFocusableClose = false;
+        break;
+      }
+    }
+    var isTrapped = blocksEscape || blocksTabEscape || !hasFocusableClose;
+    var reasons = [];
+    if (blocksEscape) reasons.push("Escape key is blocked");
+    if (blocksTabEscape) reasons.push("Tab cannot leave popup");
+    if (!hasFocusableClose) reasons.push("close button cannot be focused");
+    return {
+      blocksEscape: blocksEscape,
+      blocksTabEscape: blocksTabEscape,
+      hasFocusableClose: hasFocusableClose,
+      isTrapped: isTrapped,
+      trapReason: reasons.join(" · ")
+    };
+  }
 
   var boxEl = null;
   var badgeEl = null;
@@ -275,8 +391,9 @@ const HARNESS_RUNTIME_SCRIPT = `
     );
   }
 
-  function enumerateFocusNodes() {
-    var raw = document.querySelectorAll(FOCUSABLE_SELECTOR);
+  function enumerateFocusNodes(rootEl) {
+    var scope = rootEl && typeof rootEl.querySelectorAll === "function" ? rootEl : document;
+    var raw = scope.querySelectorAll(FOCUSABLE_SELECTOR);
     var nodes = [];
     for (var i = 0; i < raw.length; i++) {
       var el = raw[i];
@@ -554,13 +671,36 @@ const HARNESS_RUNTIME_SCRIPT = `
     cachedFocusNodes = focusNodes;
     var trapReport = detectFocusTraps();
     var bodyText = document.body ? (document.body.innerText || "") : "";
+    var placeholderRe = /\\[Needs human review/i;
+    var hasImagePlaceholder = Array.prototype.some.call(
+      document.querySelectorAll("img[alt]"),
+      function (el) { return placeholderRe.test(el.getAttribute("alt") || ""); }
+    );
+    var hasHeadingPlaceholder = Array.prototype.some.call(
+      document.querySelectorAll("h1, h2, h3"),
+      function (el) { return placeholderRe.test(el.textContent || ""); }
+    );
+    var hasLinkPlaceholder = Array.prototype.some.call(
+      document.querySelectorAll("a[href]"),
+      function (el) { return placeholderRe.test(el.textContent || ""); }
+    );
+    var hasButtonPlaceholder = Array.prototype.some.call(
+      document.querySelectorAll("button"),
+      function (el) {
+        return placeholderRe.test(el.textContent || "") || placeholderRe.test(el.getAttribute("aria-label") || "");
+      }
+    );
     var features = {
       hasForms: document.querySelectorAll("input, select, textarea, form").length > 0,
       hasModals: document.querySelectorAll('[role="dialog"], .modal, [data-modal]').length > 0 || trapReport.focusTraps.length > 0,
       hasImages: document.querySelectorAll('img, svg[role="img"]').length > 0,
       hasLinks: document.querySelectorAll("a[href]").length > 0,
       hasDeadlines: /\\b(deadline|due|cutoff|expires|by\\s+\\d|before\\s+\\d|business\\s+day)\\b/i.test(bodyText),
-      hasColorDots: document.querySelectorAll('[class*="dot-"], [class*="status-dot"]').length > 0
+      hasColorDots: document.querySelectorAll('[class*="dot-"], [class*="status-dot"]').length > 0,
+      hasImagePlaceholder: hasImagePlaceholder,
+      hasHeadingPlaceholder: hasHeadingPlaceholder,
+      hasLinkPlaceholder: hasLinkPlaceholder,
+      hasButtonPlaceholder: hasButtonPlaceholder
     };
     var compactA11yTree = buildCompactA11yTree(htmlLangMissing, focusNodes, trapReport.focusTraps);
     var estimatedA11yTokens = compactA11yTree ? Math.ceil(compactA11yTree.length / 4) : 0;
@@ -632,7 +772,7 @@ const HARNESS_RUNTIME_SCRIPT = `
     }
   }
 
-  function handleHighlight(selector) {
+  function handleHighlight(selector, customLabel) {
     if (!selector) {
       showHighlight(null, "");
       return;
@@ -662,30 +802,58 @@ const HARNESS_RUNTIME_SCRIPT = `
         showHighlight(null, "");
         return;
       }
-      showHighlight(target, selector);
+      var label = (typeof customLabel === "string" && customLabel.trim()) ? customLabel.trim() : selector;
+      showHighlight(target, label);
     }, 60);
   }
 
   function handleWalkFocus(msg) {
-    if (!cachedFocusNodes.length) {
-      cachedFocusNodes = enumerateFocusNodes();
+    var openModal = getOpenModal();
+    if (openModal) {
+      cachedFocusNodes = enumerateFocusNodes(openModal);
+      if (lastWalkModal !== openModal) {
+        lastWalkModal = openModal;
+        currentFocusIndex = 0;
+      }
+    } else {
+      cachedFocusNodes = enumerateFocusNodes(document);
+      if (lastWalkModal !== null) {
+        lastWalkModal = null;
+        currentFocusIndex = 0;
+      }
     }
+
     var total = cachedFocusNodes.length;
+    var modalTitle = openModal ? getModalTitle(openModal) : undefined;
+    var trapState = openModal ? probeModalTrapState(openModal) : null;
+
     if (total === 0) {
       currentFocusIndex = -1;
       showHighlight(null, "");
       window.parent.postMessage(
-        { type: "FOCUS_STEP", payload: { index: -1, total: 0, node: null } },
+        {
+          type: "FOCUS_STEP",
+          payload: {
+            index: -1,
+            total: 0,
+            node: null,
+            inModal: Boolean(openModal),
+            modalTitle: modalTitle,
+            isTrapped: trapState ? trapState.isTrapped : false,
+            trapReason: trapState && trapState.trapReason ? trapState.trapReason : undefined,
+            eventNotice: msg && msg.eventNotice ? msg.eventNotice : undefined
+          }
+        },
         "*"
       );
       return;
     }
 
-    if (typeof msg.index === "number" && msg.index >= 0) {
+    if (msg && typeof msg.index === "number" && msg.index >= 0) {
       currentFocusIndex = msg.index % total;
-    } else if (msg.direction === "reset") {
+    } else if (msg && msg.direction === "reset") {
       currentFocusIndex = 0;
-    } else if (msg.direction === "prev") {
+    } else if (msg && msg.direction === "prev") {
       currentFocusIndex = currentFocusIndex <= 0 ? total - 1 : currentFocusIndex - 1;
     } else {
       currentFocusIndex = currentFocusIndex < 0 ? 0 : (currentFocusIndex + 1) % total;
@@ -694,35 +862,133 @@ const HARNESS_RUNTIME_SCRIPT = `
     var node = cachedFocusNodes[currentFocusIndex];
     var target = null;
     try {
-      target = document.querySelector(node.selector);
+      target = (openModal || document).querySelector(node.selector) || document.querySelector(node.selector);
     } catch (err) {}
 
     if (target) {
       if (typeof target.scrollIntoView === "function") {
         target.scrollIntoView({ behavior: "smooth", block: "center" });
       }
-      if (
-        typeof target.focus === "function" &&
-        window.navigator &&
-        window.navigator.userActivation &&
-        window.navigator.userActivation.isActive
-      ) {
-        try {
-          target.focus({ preventScroll: true });
-        } catch (err) {}
-      }
+      var prefix = openModal
+        ? (trapState && trapState.isTrapped ? "TRAPPED · " : "Popup · ")
+        : "";
+      var badgeLabel =
+        prefix + "#" + (currentFocusIndex + 1) + (openModal ? "/" + total : "") + " · " + node.announcement;
       setTimeout(function () {
-        showHighlight(target, "#" + (currentFocusIndex + 1) + " · " + node.announcement);
+        showHighlight(target, badgeLabel);
       }, 40);
     }
 
     window.parent.postMessage(
       {
         type: "FOCUS_STEP",
-        payload: { index: currentFocusIndex, total: total, node: node }
+        payload: {
+          index: currentFocusIndex,
+          total: total,
+          node: node,
+          inModal: Boolean(openModal),
+          modalTitle: modalTitle,
+          isTrapped: trapState ? trapState.isTrapped : false,
+          trapReason: trapState && trapState.trapReason ? trapState.trapReason : undefined,
+          eventNotice: msg && msg.eventNotice ? msg.eventNotice : undefined
+        }
       },
       "*"
     );
+  }
+
+  function handleActivateCurrent() {
+    var node = currentFocusIndex >= 0 && cachedFocusNodes[currentFocusIndex]
+      ? cachedFocusNodes[currentFocusIndex]
+      : null;
+    var target = activeHighlightEl;
+    if (!target && node) {
+      try {
+        target = document.querySelector(node.selector);
+      } catch (err) {}
+    }
+    if (!target) return;
+
+    var beforeModal = getOpenModal();
+    var beforeTitle = beforeModal ? getModalTitle(beforeModal) : "Popup";
+
+    withSuppressedFocus(function () {
+      if (typeof target.click === "function") {
+        target.click();
+      }
+    });
+
+    setTimeout(function () {
+      var afterModal = getOpenModal();
+      if (!beforeModal && afterModal) {
+        lastWalkModal = afterModal;
+        handleWalkFocus({
+          index: 0,
+          eventNotice: 'Opened popup "' + getModalTitle(afterModal) + '".'
+        });
+      } else if (beforeModal && !afterModal) {
+        lastWalkModal = null;
+        handleWalkFocus({
+          index: 0,
+          eventNotice: 'Closed popup "' + beforeTitle + '". Returned to page.'
+        });
+      } else if (node) {
+        handleWalkFocus({
+          index: currentFocusIndex,
+          eventNotice: "Activated " + node.announcement + "."
+        });
+      }
+    }, 60);
+  }
+
+  function handleSendEscape() {
+    var openModal = getOpenModal();
+    if (!openModal) return;
+    var modalTitle = getModalTitle(openModal);
+    var dispatchTarget =
+      activeHighlightEl && openModal.contains(activeHighlightEl)
+        ? activeHighlightEl
+        : openModal;
+
+    var escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      code: "Escape",
+      bubbles: true,
+      cancelable: true
+    });
+    withSuppressedFocus(function () {
+      dispatchTarget.dispatchEvent(escapeEvent);
+    });
+
+    setTimeout(function () {
+      if (isVisible(openModal)) {
+        var node = currentFocusIndex >= 0 && cachedFocusNodes[currentFocusIndex]
+          ? cachedFocusNodes[currentFocusIndex]
+          : null;
+        window.parent.postMessage(
+          {
+            type: "FOCUS_STEP",
+            payload: {
+              index: currentFocusIndex,
+              total: cachedFocusNodes.length,
+              node: node,
+              inModal: true,
+              modalTitle: modalTitle,
+              isTrapped: true,
+              trapReason: "Escape key is blocked",
+              eventNotice: 'Escape blocked! Keyboard user is trapped inside "' + modalTitle + '".'
+            }
+          },
+          "*"
+        );
+      } else {
+        lastWalkModal = null;
+        handleWalkFocus({
+          index: 0,
+          eventNotice: 'Escape closed "' + modalTitle + '". Returned to page.'
+        });
+      }
+    }, 50);
   }
 
   window.addEventListener("message", function (event) {
@@ -731,14 +997,51 @@ const HARNESS_RUNTIME_SCRIPT = `
     if (data.type === "RUN_AUDIT") {
       runAudit();
     } else if (data.type === "HIGHLIGHT_SELECTOR") {
-      handleHighlight(data.selector);
+      handleHighlight(data.selector, data.label);
     } else if (data.type === "CLEAR_HIGHLIGHT") {
       currentFocusIndex = -1;
+      lastWalkModal = null;
       showHighlight(null, "");
     } else if (data.type === "WALK_FOCUS") {
       handleWalkFocus(data);
+    } else if (data.type === "ACTIVATE_CURRENT") {
+      handleActivateCurrent();
+    } else if (data.type === "SEND_ESCAPE") {
+      handleSendEscape();
     } else if (data.type === "SET_VISION_FILTER") {
       applyVisionFilter(data.mode);
+    }
+  });
+
+  document.addEventListener("click", function () {
+    if (activeVisionMode !== "blind-keyboard") return;
+    setTimeout(function () {
+      var nowModal = getOpenModal();
+      if (nowModal !== lastWalkModal) {
+        if (nowModal) {
+          handleWalkFocus({
+            index: 0,
+            eventNotice: 'Opened popup "' + getModalTitle(nowModal) + '".'
+          });
+        } else {
+          handleWalkFocus({
+            index: 0,
+            eventNotice: "Closed popup. Returned to page."
+          });
+        }
+      }
+    }, 60);
+  }, true);
+
+  window.addEventListener("keydown", function (e) {
+    if (activeVisionMode !== "blind-keyboard") return;
+    if (!e.isTrusted || isProbing) return;
+    if (e.key === "Tab") {
+      e.preventDefault();
+      handleWalkFocus({ direction: e.shiftKey ? "prev" : "next" });
+    } else if (e.key === "Escape" && getOpenModal()) {
+      e.preventDefault();
+      handleSendEscape();
     }
   });
 

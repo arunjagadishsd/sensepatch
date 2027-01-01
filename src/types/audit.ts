@@ -80,6 +80,21 @@ export interface DocumentFeatureFlags {
   hasLinks: boolean;
   hasDeadlines: boolean;
   hasColorDots: boolean;
+  hasImagePlaceholder?: boolean;
+  hasHeadingPlaceholder?: boolean;
+  hasLinkPlaceholder?: boolean;
+  hasButtonPlaceholder?: boolean;
+}
+
+export interface FocusStepPayload {
+  index: number;
+  total: number;
+  node: FocusNodeItem | null;
+  inModal?: boolean;
+  modalTitle?: string;
+  isTrapped?: boolean;
+  trapReason?: string;
+  eventNotice?: string;
 }
 
 export interface DeterministicAuditResult {

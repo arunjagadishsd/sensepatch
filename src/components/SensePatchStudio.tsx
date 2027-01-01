@@ -41,7 +41,7 @@ import {
 import type {
   AxeViolationItem,
   DeterministicAuditResult,
-  FocusNodeItem,
+  FocusStepPayload,
   FocusTrapFinding,
   HealthResponse,
   NeedsHumanReviewItem,
@@ -61,12 +61,6 @@ import {
 import { buildSandboxedSrcdoc } from "@/lib/iframe-harness";
 
 type RightTabId = "findings" | "source" | "diff" | "tree";
-
-interface FocusStepPayload {
-  index: number;
-  total: number;
-  node: FocusNodeItem | null;
-}
 
 const LENS_OPTIONS: {
   id: VisionLensMode;
@@ -320,6 +314,61 @@ const PLAIN_ENGLISH_VIOLATION_MAP: Record<
     explanation:
       "Screen-reader users often browse a list of links alone, so vague or empty links give no clue where they go.",
   },
+  "label-content-name-mismatch": {
+    title: "Visible label does not match spoken name",
+    explanation:
+      "Voice-control users speak the visible text to click a button, so its hidden label should include those visible words.",
+  },
+  "heading-order": {
+    title: "Heading levels skip a step",
+    explanation:
+      "Jumping heading levels (like h1 straight to h3) makes the page outline harder to navigate with a screen reader.",
+  },
+  "nested-interactive": {
+    title: "Interactive controls are nested inside each other",
+    explanation:
+      "Putting a button or link inside another clickable control confuses keyboard navigation and screen readers.",
+  },
+  "duplicate-id": {
+    title: "Duplicate element IDs on page",
+    explanation:
+      "Repeated IDs break label links and screen-reader announcements pointing to those elements.",
+  },
+  "aria-valid-attr": {
+    title: "Invalid accessibility attribute",
+    explanation:
+      "A misspelled or unsupported ARIA attribute is ignored by screen readers.",
+  },
+  "aria-allowed-attr": {
+    title: "Unsupported accessibility attribute for this role",
+    explanation:
+      "This accessibility attribute does not apply to this kind of element and may confuse assistive tools.",
+  },
+  "aria-required-attr": {
+    title: "Missing required accessibility attribute",
+    explanation:
+      "This interactive role needs an extra attribute so screen readers can announce its current state.",
+  },
+  "scrollable-region-focusable": {
+    title: "Scrollable box cannot be scrolled by keyboard",
+    explanation:
+      "Keyboard-only users cannot reach scrolling content unless the area can receive focus.",
+  },
+  "frame-title": {
+    title: "Embedded frame has no title",
+    explanation:
+      "Without a title, screen readers cannot tell users what an embedded frame contains.",
+  },
+  "select-name": {
+    title: "Dropdown menu has no clear label",
+    explanation:
+      "Add a label so screen readers announce what option the user is picking.",
+  },
+  "input-button-name": {
+    title: "Button input has no spoken name",
+    explanation:
+      "Add clear button text so screen readers announce what clicking it will do.",
+  },
 };
 
 function getPlainEnglishFocusTrap(trap: FocusTrapFinding): {
@@ -409,7 +458,40 @@ function formatPlainEnglishRemainingIssue(issue: string): string {
   const axeId = issue.replace(/\s*\(\d+\s*node.*?\)\s*$/i, "").trim();
   const mapped = PLAIN_ENGLISH_VIOLATION_MAP[axeId];
   if (mapped) return mapped.title.toLowerCase();
-  return issue;
+  return axeId.replace(/-/g, " ");
+}
+
+function formatPlainEnglishReviewTarget(target: string): string {
+  const t = target.trim();
+  if (!t) return "Updated wording";
+  const lower = t.toLowerCase();
+  if (lower.includes("guidelines")) return "Guidelines link";
+  if (lower.includes("#docs") || lower.includes("docs")) return "Proof of address link";
+  if (lower.includes("reduced-fare")) return "Reduced fare link";
+  if (lower.includes("replace")) return "Replacement card link";
+  if (lower.includes("refund")) return "Refund policy link";
+  if (lower.includes("exchange")) return "Exchange policy link";
+  if (lower.includes("acct-number") || lower.includes("account")) return "Account number field";
+  if (lower.includes("rider-card")) return "Commuter pass field";
+  if (lower.includes("promo-code")) return "Discount code field";
+  if (lower.includes("status") || lower.includes("dot-")) return "Status labels";
+  if (lower.includes("print")) return "Print button";
+  if (lower.includes("refresh")) return "Refresh button";
+  if (lower.includes("share")) return "Share button";
+  if (/^img\b/i.test(t)) return "Image description";
+  if (/^h1\b/i.test(t)) return "Main page heading";
+  if (/^title\b/i.test(t)) return "Page tab title";
+  if (/^button\b/i.test(t)) return "Icon button";
+  if (/^a\[/i.test(t)) {
+    const hrefMatch = t.match(/href=['"]#?([^'"]+)['"]/i);
+    if (hrefMatch && hrefMatch[1]) {
+      const slug = hrefMatch[1].replace(/[-_]+/g, " ").trim();
+      return `${slug.charAt(0).toUpperCase()}${slug.slice(1)} link`;
+    }
+    return "Link text";
+  }
+  if (/^label\[/i.test(t)) return "Form field label";
+  return t;
 }
 
 export function SensePatchStudio() {
@@ -821,14 +903,23 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       } else if (data.type === "FOCUS_STEP" && data.payload) {
         const step = data.payload as FocusStepPayload;
         setFocusStep(step);
+        const spokenParts: string[] = [];
+        if (step.eventNotice) spokenParts.push(step.eventNotice);
         if (step.node) {
           const flags: string[] = [];
-          if (step.node.isNameless) flags.push("NAMELESS");
-          if (step.node.isAmbiguousLink) flags.push("AMBIGUOUS");
-          const spoken = `${step.node.announcement}${
-            flags.length > 0 ? `. Warning: ${flags.join(", ")}` : ""
-          }`;
-          void speakAnnouncement(spoken);
+          if (step.isTrapped && !step.eventNotice?.toLowerCase().includes("trapped")) {
+            flags.push("trapped inside popup");
+          }
+          if (step.node.isNameless) flags.push("unlabeled");
+          if (step.node.isAmbiguousLink) flags.push("ambiguous link");
+          spokenParts.push(
+            `${step.node.announcement}${
+              flags.length > 0 ? `. Warning: ${flags.join(", ")}` : ""
+            }`
+          );
+        }
+        if (spokenParts.length > 0) {
+          void speakAnnouncement(spokenParts.join(" "));
         }
       }
     };
@@ -919,25 +1010,76 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     }, 400);
   };
 
+  // Keyboard shortcuts during Blind + Keyboard Experience Barrier mode
+  useEffect(() => {
+    if (!isExperiencing || showCustomModal || showSurfacesModal || showTelemetryPopover) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName?.toLowerCase();
+      if (tag === "textarea" || tag === "input" || tag === "select") return;
+      if (
+        active &&
+        (tag === "button" || tag === "a") &&
+        !active.hasAttribute("data-walker-control") &&
+        (e.key === "Enter" || e.key === " ")
+      ) {
+        return;
+      }
+
+      if (e.key === "Tab") {
+        e.preventDefault();
+        postToIframe({
+          type: "WALK_FOCUS",
+          direction: e.shiftKey ? "prev" : "next",
+        });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        postToIframe({ type: "ACTIVATE_CURRENT" });
+      } else if (e.key === "Escape" && focusStep?.inModal) {
+        e.preventDefault();
+        postToIframe({ type: "SEND_ESCAPE" });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    isExperiencing,
+    focusStep?.inModal,
+    postToIframe,
+    showCustomModal,
+    showSurfacesModal,
+    showTelemetryPopover,
+  ]);
+
   // Highlight a finding's DOM element inside the sandboxed iframe
-  const handleHighlightSelector = (selector: string) => {
+  const handleHighlightSelector = (selector: string, label?: string) => {
     setSelectedSelector(selector);
-    postToIframe({ type: "HIGHLIGHT_SELECTOR", selector });
+    postToIframe({ type: "HIGHLIGHT_SELECTOR", selector, label });
   };
 
   // Experience Barrier (keyboard focus walk + screen-reader TTS)
-  const handleExperienceBarrier = () => {
+  const handleExperienceBarrier = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.currentTarget.blur();
     if (!isExperiencing) {
       setIsExperiencing(true);
       setVisionLens("blind-keyboard");
       postToIframe({ type: "SET_VISION_FILTER", mode: "blind-keyboard" });
       postToIframe({ type: "WALK_FOCUS", index: 0 });
     } else {
-      const nextIdx = focusStep ? focusStep.index + 1 : 0;
-      const wrapped =
-        focusStep && focusStep.total > 0 ? nextIdx % focusStep.total : 0;
-      postToIframe({ type: "WALK_FOCUS", index: wrapped });
+      postToIframe({ type: "WALK_FOCUS", direction: "next" });
     }
+  };
+
+  const handleActivateWalkerElement = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.currentTarget.blur();
+    postToIframe({ type: "ACTIVATE_CURRENT" });
+  };
+
+  const handleTryEscapeWalker = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.currentTarget.blur();
+    postToIframe({ type: "SEND_ESCAPE" });
   };
 
   const handleStopExperience = () => {
@@ -1245,6 +1387,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     currentHtml,
     latestTurn?.needsHumanReview
   );
+  const actualPlaceholderCount = (
+    currentHtml.match(/\[Needs human review[^\]]*\]/gi) ?? []
+  ).length;
+  const inferredReviewCount = latestTurn?.needsHumanReview?.length ?? 0;
+  const totalGatesCount = semanticResult?.configured
+    ? semanticResult.gates.length
+    : 0;
+  const passedGatesCount =
+    semanticResult?.configured && failingGatesCount !== null
+      ? Math.max(0, totalGatesCount - failingGatesCount)
+      : null;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#09090b] text-zinc-100">
@@ -1590,6 +1743,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               {!isExperiencing ? (
                 <button
                   type="button"
+                  data-walker-control="true"
                   onClick={handleExperienceBarrier}
                   disabled={axeStatus !== "ready"}
                   className="flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
@@ -1601,14 +1755,37 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 <>
                   <button
                     type="button"
+                    data-walker-control="true"
                     onClick={handleExperienceBarrier}
                     className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/25"
                   >
                     <StepForward className="h-3.5 w-3.5" aria-hidden="true" />
-                    Next Focus
+                    Next (Tab)
                   </button>
                   <button
                     type="button"
+                    data-walker-control="true"
+                    onClick={handleActivateWalkerElement}
+                    className="rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25"
+                  >
+                    Activate (Enter)
+                  </button>
+                  <button
+                    type="button"
+                    data-walker-control="true"
+                    onClick={handleTryEscapeWalker}
+                    disabled={!focusStep?.inModal}
+                    className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
+                      focusStep?.inModal
+                        ? "border-amber-500/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
+                        : "border-zinc-700 bg-[#18181b] text-zinc-300"
+                    }`}
+                  >
+                    Try Escape
+                  </button>
+                  <button
+                    type="button"
+                    data-walker-control="true"
                     onClick={handleStopExperience}
                     aria-label="Stop Experience Barrier mode"
                     className="flex items-center gap-1 rounded-md border border-zinc-700 bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
@@ -1629,26 +1806,49 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           )}
 
           {/* Live screen-reader announcement banner */}
-          {focusStep && focusStep.node && (
+          {focusStep && (focusStep.node || focusStep.eventNotice) && (
             <div
               role="status"
               aria-live="polite"
-              className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-500/25 bg-emerald-950/30 px-3 py-2 text-sm"
+              className={`flex shrink-0 items-center justify-between gap-3 border-b px-3 py-2 text-sm ${
+                focusStep.isTrapped
+                  ? "border-rose-500/40 bg-rose-950/35"
+                  : "border-emerald-500/25 bg-emerald-950/30"
+              }`}
             >
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Volume2
-                  className="h-4 w-4 shrink-0 text-emerald-400"
+                  className={`h-4 w-4 shrink-0 ${
+                    focusStep.isTrapped ? "text-rose-300" : "text-emerald-400"
+                  }`}
                   aria-hidden="true"
                 />
-                <span className="truncate font-mono text-xs text-zinc-100">
-                  {focusStep.node.announcement}
-                </span>
-                {focusStep.node.isNameless && (
+                {focusStep.inModal && (
+                  <span className="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 text-xs font-semibold text-sky-200">
+                    Inside popup
+                  </span>
+                )}
+                {focusStep.isTrapped && (
+                  <span className="shrink-0 rounded border border-rose-500/50 bg-rose-500/25 px-1.5 py-0.5 text-xs font-bold text-rose-100">
+                    TRAPPED
+                  </span>
+                )}
+                {focusStep.eventNotice && (
+                  <span className="text-xs font-semibold text-amber-200">
+                    {focusStep.eventNotice}
+                  </span>
+                )}
+                {focusStep.node && (
+                  <span className="truncate font-mono text-xs text-zinc-100">
+                    {focusStep.node.announcement}
+                  </span>
+                )}
+                {focusStep.node?.isNameless && (
                   <span className="shrink-0 rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-rose-200">
                     No label
                   </span>
                 )}
-                {focusStep.node.isAmbiguousLink && (
+                {focusStep.node?.isAmbiguousLink && (
                   <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-amber-200">
                     Vague link
                   </span>
@@ -1661,7 +1861,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   </span>
                 )}
                 <span className="tabular-nums">
-                  {focusStep.index + 1}/{focusStep.total}
+                  {focusStep.index >= 0
+                    ? `${focusStep.index + 1}/${focusStep.total}`
+                    : `0/${focusStep.total}`}
                 </span>
               </div>
             </div>
@@ -1775,24 +1977,26 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               <p className="mt-0.5 flex items-baseline gap-1 font-mono text-lg font-semibold tabular-nums text-zinc-200">
                 {isAuditingSemantic ? (
                   <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
-                ) : failingGatesCount !== null ? (
+                ) : passedGatesCount !== null && totalGatesCount > 0 ? (
                   <span
                     className={
-                      failingGatesCount > 0
-                        ? "text-amber-400"
-                        : "text-emerald-400"
+                      passedGatesCount / totalGatesCount >= 0.7
+                        ? "text-emerald-400"
+                        : "text-amber-400"
                     }
                   >
-                    {failingGatesCount}
+                    {passedGatesCount}/{totalGatesCount}
                   </span>
                 ) : (
                   <span className="text-zinc-400">—</span>
                 )}
-                {failingGatesCount !== null && !isAuditingSemantic && (
-                  <span className="text-xs font-normal text-zinc-300">
-                    flagged
-                  </span>
-                )}
+                {passedGatesCount !== null &&
+                  totalGatesCount > 0 &&
+                  !isAuditingSemantic && (
+                    <span className="text-xs font-normal text-zinc-300">
+                      passed
+                    </span>
+                  )}
               </p>
             </div>
             <div className="px-3 py-2.5">
@@ -1994,8 +2198,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     <ul className="mt-1 space-y-1 text-zinc-200">
                       {latestTurn.needsHumanReview.map((item, idx) => (
                         <li key={`${item.target}-${idx}`}>
-                          <span className="font-mono text-amber-200">
-                            {item.target}:
+                          <span className="font-medium text-amber-200">
+                            {showTechnicalDetails
+                              ? item.target
+                              : formatPlainEnglishReviewTarget(item.target)}
+                            :
                           </span>{" "}
                           {item.suggestion}{" "}
                           <span className="text-zinc-300">({item.reason})</span>
@@ -2111,12 +2318,20 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                               review
                             </h2>
                             <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-200">
-                              All {auditResult.passesCount} automated checks pass
-                              and no keyboard traps remain. Replace the{" "}
-                              <span className="font-mono text-amber-200">
-                                [Needs human review]
-                              </span>{" "}
-                              placeholders before shipping.
+                              {actualPlaceholderCount > 0 &&
+                              inferredReviewCount > actualPlaceholderCount
+                                ? `All ${auditResult.passesCount} automated checks pass and no keyboard traps remain. Replace the placeholder text and confirm the inferred wording listed above before shipping.`
+                                : actualPlaceholderCount > 0
+                                ? `All ${auditResult.passesCount} automated checks pass and no keyboard traps remain. Fill in the ${actualPlaceholderCount} placeholder ${
+                                    actualPlaceholderCount === 1 ? "item" : "items"
+                                  } listed above before shipping.`
+                                : `All ${auditResult.passesCount} automated checks pass and no keyboard traps remain. Confirm the ${
+                                    inferredReviewCount || pendingReviewCount
+                                  } inferred wording ${
+                                    (inferredReviewCount || pendingReviewCount) === 1
+                                      ? "change"
+                                      : "changes"
+                                  } listed above before shipping.`}
                             </p>
                           </div>
                         </div>
@@ -2159,7 +2374,12 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                                   key={trap.id}
                                   type="button"
                                   onClick={() =>
-                                    handleHighlightSelector(trap.selector)
+                                    handleHighlightSelector(
+                                      trap.selector,
+                                      showTechnicalDetails
+                                        ? trap.selector
+                                        : plainTrap.title
+                                    )
                                   }
                                   className={`w-full rounded-lg border p-3.5 text-left transition-colors ${
                                     selectedSelector === trap.selector
@@ -2231,7 +2451,12 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                                 key={v.id}
                                 type="button"
                                 onClick={() =>
-                                  handleHighlightSelector(primarySelector)
+                                  handleHighlightSelector(
+                                    primarySelector,
+                                    showTechnicalDetails
+                                      ? primarySelector
+                                      : plain.title
+                                  )
                                 }
                                 className={`w-full rounded-lg border p-3.5 text-left transition-colors ${
                                   selectedSelector === primarySelector

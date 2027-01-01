@@ -66,13 +66,29 @@ test.describe("SensePatch Studio E2E", () => {
     await page.getByRole("button", { name: /Utility Aid/i }).click();
     await page.waitForTimeout(400);
 
-    // 4. Experience Barrier Tab-walker advances and renders an announcement banner
+    // 4. Experience Barrier Tab-walker enters the popup, detects trap, and blocks Escape with 0 console errors
     const experienceBtn = page.getByRole("button", { name: /Experience Barrier/i });
     await expect(experienceBtn).toBeVisible();
     await experienceBtn.click();
     await expect(
-      page.getByText(/Focus\s+\d+|No label|Vague link|NAMELESS|AMBIGUOUS|button|link|input/i).first()
+      page.getByText(/No label|Vague link|button|link|input/i).first()
     ).toBeVisible({ timeout: 10_000 });
+
+    const nextTabBtn = page.getByRole("button", { name: /Next \(Tab\)/i });
+    const activateBtn = page.getByRole("button", { name: /Activate \(Enter\)/i });
+    const banner = page.getByRole("status");
+    for (let i = 0; i < 8; i += 1) {
+      const text = (await banner.textContent()) ?? "";
+      if (/Review Cutoff Rules/i.test(text)) break;
+      await nextTabBtn.click();
+      await page.waitForTimeout(100);
+    }
+    await expect(banner).toContainText(/Review Cutoff Rules/i);
+    await activateBtn.click();
+    await expect(banner).toContainText(/Inside popup/i, { timeout: 5_000 });
+    await expect(banner).toContainText(/TRAPPED/i, { timeout: 5_000 });
+    await page.getByRole("button", { name: /Try Escape/i }).click();
+    await expect(banner).toContainText(/Escape blocked!/i, { timeout: 5_000 });
 
     // 5. Paste Custom HTML modal opens, accepts partial HTML snippet, applies without crashing
     await page.getByRole("button", { name: /Paste Custom HTML/i }).first().click();

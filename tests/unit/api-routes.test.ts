@@ -231,6 +231,45 @@ describe("API routes", () => {
       expect(body.skippedGateCount).toBe(13);
       expect(body.gates).toHaveLength(15);
     });
+
+    it("skips placeholder-blocked semantic gates when [Needs human review] placeholders exist", async () => {
+      mockState.configured = true;
+      mockDecisionsCreate.mockResolvedValueOnce({
+        answers: {},
+        usage: { total_input_tokens: 300, total_output_tokens: 0 },
+      });
+
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: 'h1: [Needs human review: add page heading]\nimg alt="[Needs human review: describe image]"',
+          htmlHash: "unit-test-placeholder-filter-hash-1",
+          features: {
+            hasForms: false,
+            hasModals: false,
+            hasImages: true,
+            hasLinks: true,
+            hasDeadlines: false,
+            hasColorDots: false,
+            hasImagePlaceholder: true,
+            hasHeadingPlaceholder: true,
+            hasLinkPlaceholder: true,
+            hasButtonPlaceholder: true,
+          },
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await readJson<{
+        gates: { id: string }[];
+        skippedGateCount: number;
+      }>(res);
+      const ids = body.gates.map((g) => g.id);
+      expect(ids).not.toContain("alt_no_generic_placeholder");
+      expect(ids).not.toContain("alt_meaningful_visual_info");
+      expect(ids).not.toContain("hierarchy_heading_semantics");
+      expect(ids).not.toContain("link_ambiguous_text");
+      expect(ids).not.toContain("icon_controls_named");
+      expect(body.skippedGateCount).toBeGreaterThanOrEqual(18);
+    });
   });
 
   describe("POST /api/screen-reader-tts", () => {

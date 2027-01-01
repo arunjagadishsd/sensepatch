@@ -33,6 +33,10 @@ const AuditSemanticRequestSchema = z.object({
       hasLinks: z.boolean(),
       hasDeadlines: z.boolean(),
       hasColorDots: z.boolean(),
+      hasImagePlaceholder: z.boolean().optional(),
+      hasHeadingPlaceholder: z.boolean().optional(),
+      hasLinkPlaceholder: z.boolean().optional(),
+      hasButtonPlaceholder: z.boolean().optional(),
     })
     .optional(),
 });

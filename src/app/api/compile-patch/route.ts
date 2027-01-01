@@ -130,7 +130,9 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
     "- ONLY modify accessibility structure, ARIA attributes, color contrast, semantic landmarks, labels derived directly from existing text, and minimal modal Escape/focus-return JS.",
     "- NEVER invent business policies, deadlines, consequences (e.g. '30-day delay', 'no data is lost'), bill locations, new JS functions (e.g. go()), or descriptions of unseen/broken images.",
     "- If an image's content cannot be read from the HTML/SVG itself, set alt=\"[Needs human review: describe image]\" and add an entry to needsHumanReview.",
-    "- If any link text, heading, or label wording had to be inferred rather than copied from the source HTML, record it in needsHumanReview so a human author can confirm it.",
+    "- If any link text, heading, status label, image alt text, form label, or button label wording had to be inferred or added rather than copied verbatim from the source HTML, record it in needsHumanReview so a human author can confirm it.",
+    "- Every wording change or addition — including replaced vague links ('Click here', 'Read more'), added form labels, added image alt text, added icon button labels, and added status words next to color dots (e.g. 'Passed', 'Not passed', 'Open', 'Detour', 'Available', 'Full') — MUST have an entry in needsHumanReview.",
+    "- In needsHumanReview, use plain-English target names (e.g. 'Guidelines link', 'Proof of address link', 'Account number field', 'Status labels', 'Print button'), NOT CSS selectors like a[href='#guidelines'] or label[for='acct-number'].",
     "- Only add a new <h1>[Needs human review: add page heading]</h1> when page-has-heading-one is reported and the source HTML has no existing heading/title text to reuse.",
     "- Never add unnecessary forms, deadlines, or extra boilerplate links that were not in the source HTML.",
     "",
@@ -267,6 +269,81 @@ function parsePatchJson(rawText: string): z.infer<typeof PatchOutputSchema> | nu
   }
 
   return null;
+}
+
+function stripTags(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function slugToPlainLabel(href: string): string {
+  const clean = href.replace(/^#/, "").replace(/[-_]+/g, " ").trim();
+  if (!clean) return "Link";
+  return `${clean.charAt(0).toUpperCase()}${clean.slice(1)} link`;
+}
+
+function ensureWordingChangesReviewed(
+  originalHtml: string,
+  patchedHtml: string,
+  items: z.infer<typeof PatchOutputSchema>["needsHumanReview"],
+): z.infer<typeof PatchOutputSchema>["needsHumanReview"] {
+  const result = [...items];
+  const combinedText = result
+    .map((item) => `${item.target} ${item.suggestion} ${item.reason}`.toLowerCase())
+    .join(" ");
+
+  // 1. Detect replaced vague links ("Click here", "Read more") not already listed.
+  const origLinkRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const vagueMap = new Map<string, string>();
+  let origMatch: RegExpExecArray | null;
+  while ((origMatch = origLinkRe.exec(originalHtml)) !== null) {
+    const href = origMatch[1].trim();
+    const text = stripTags(origMatch[2]);
+    if (/^(click here|read more|learn more|more|here)$/i.test(text)) {
+      vagueMap.set(href, text);
+    }
+  }
+
+  if (vagueMap.size > 0) {
+    const patchedLinkRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let patchedMatch: RegExpExecArray | null;
+    while ((patchedMatch = patchedLinkRe.exec(patchedHtml)) !== null) {
+      const href = patchedMatch[1].trim();
+      const origText = vagueMap.get(href);
+      if (!origText) continue;
+      const newText = stripTags(patchedMatch[2]);
+      if (!newText || newText.toLowerCase() === origText.toLowerCase()) continue;
+      const hrefToken = href.replace(/^#/, "").toLowerCase();
+      if (
+        !combinedText.includes(newText.toLowerCase()) &&
+        (!hrefToken || !combinedText.includes(hrefToken))
+      ) {
+        result.push({
+          target: slugToPlainLabel(href),
+          suggestion: newText,
+          reason: `Replaced vague "${origText}" wording; confirm this matches the destination.`,
+        });
+      }
+    }
+  }
+
+  // 2. Detect added status words next to color-only dots not already listed.
+  const origHasDotCards = /class=["'][^"']*(?:status-card|line-card|seat-card)[^"']*["']/i.test(originalHtml);
+  const patchedHasStatusWords = /\((?:passed|not passed|complete|incomplete|missing|pending|open|closed|detour|available|full|active|inactive)\)/i.test(
+    patchedHtml,
+  );
+  if (
+    origHasDotCards &&
+    patchedHasStatusWords &&
+    !/\b(status|badge|dot|passed|not passed|open|detour|available|full)\b/i.test(combinedText)
+  ) {
+    result.push({
+      target: "Status labels",
+      suggestion: "Added text next to colored dots",
+      reason: "Confirm these status words accurately reflect what each dot color means.",
+    });
+  }
+
+  return result;
 }
 
 export async function OPTIONS(): Promise<NextResponse> {
@@ -406,6 +483,12 @@ export async function POST(
       "after",
     );
 
+    const needsHumanReview = ensureWordingChangesReviewed(
+      payload.html,
+      patchOutput.patchedHtml,
+      patchOutput.needsHumanReview,
+    );
+
     const result: PatchCompileTurn = {
       turn,
       interactionId,
@@ -416,7 +499,7 @@ export async function POST(
       outputTokens,
       summary: patchOutput.summary,
       rationale: patchOutput.rationale,
-      needsHumanReview: patchOutput.needsHumanReview,
+      needsHumanReview,
       patchedHtml: patchOutput.patchedHtml,
       unifiedDiff,
       status: "applied",

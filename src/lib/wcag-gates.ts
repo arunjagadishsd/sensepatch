@@ -427,6 +427,18 @@ const GATE_FEATURE_REQUIREMENTS: Record<string, keyof DocumentFeatureFlags> = {
   focus_close_control_focusable: "hasModals",
 };
 
+const PLACEHOLDER_SKIPPED_GATES: Record<string, keyof DocumentFeatureFlags> = {
+  alt_no_generic_placeholder: "hasImagePlaceholder",
+  alt_meaningful_visual_info: "hasImagePlaceholder",
+  hierarchy_heading_semantics: "hasHeadingPlaceholder",
+  hierarchy_visual_clarity: "hasHeadingPlaceholder",
+  cognitive_load_simplicity: "hasHeadingPlaceholder",
+  link_ambiguous_text: "hasLinkPlaceholder",
+  link_generic_learn_more: "hasLinkPlaceholder",
+  link_new_window_warning: "hasLinkPlaceholder",
+  icon_controls_named: "hasButtonPlaceholder",
+};
+
 /**
  * Filters WCAG_GATES down to checks that actually apply to the audited document.
  * When `features` is omitted, returns all 28 gates (backward-compatible default).
@@ -437,7 +449,10 @@ export function getApplicableGates(
   if (!features) return WCAG_GATES;
   return WCAG_GATES.filter((gate) => {
     const req = gate.requiresFeature ?? GATE_FEATURE_REQUIREMENTS[gate.id];
-    return req ? Boolean(features[req]) : true;
+    if (req && !features[req]) return false;
+    const placeholderFlag = PLACEHOLDER_SKIPPED_GATES[gate.id];
+    if (placeholderFlag && features[placeholderFlag]) return false;
+    return true;
   });
 }
 
