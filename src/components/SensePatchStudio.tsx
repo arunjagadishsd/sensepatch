@@ -1126,7 +1126,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         }
         const controller = new AbortController();
         ttsAbortRef.current = controller;
-        const safetyTimer = window.setTimeout(() => controller.abort(), 5500);
+        const safetyTimer = window.setTimeout(() => controller.abort(), 7500);
         const requestStartedAt = Date.now();
         let traceRecorded = false;
         try {

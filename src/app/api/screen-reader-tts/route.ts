@@ -14,7 +14,7 @@ const ScreenReaderTtsRequestSchema = z.object({
   voice: z.string().max(64).optional(),
 });
 
-const TTS_TIMEOUT_MS = 4500;
+const TTS_TIMEOUT_MS = 6500;
 let ttsCooldownUntil = 0;
 let ttsCooldownReason = "";
 
@@ -299,18 +299,25 @@ export async function POST(
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const createPromise = client.interactions.create({
-      model: MODELS.TTS,
-      input: text,
-      response_modalities: ["audio"],
-      ...(voice
-        ? {
-            generation_config: {
-              speech_config: [{ voice }],
-            },
-          }
-        : {}),
-    });
+    const createPromise = client.interactions.create(
+      {
+        model: MODELS.TTS,
+        input: text,
+        response_modalities: ["audio"],
+        ...(voice
+          ? {
+              generation_config: {
+                speech_config: [{ voice }],
+              },
+            }
+          : {}),
+      },
+      {
+        maxRetries: 0,
+        retries: { strategy: "attempt-count-backoff", maxRetries: 0 },
+        timeout_ms: TTS_TIMEOUT_MS,
+      },
+    );
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(() => {

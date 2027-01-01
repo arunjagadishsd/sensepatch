@@ -732,7 +732,12 @@ describe("API routes", () => {
       expect(body.audioBase64).toBe("UklGRiQAAABXQVZF");
       expect(body.mimeType).toBe("audio/wav");
       const ttsCallArgs = mockInteractionsCreate.mock.calls[0]?.[0] as Record<string, unknown>;
+      const ttsCallOpts = mockInteractionsCreate.mock.calls[0]?.[1] as Record<string, unknown>;
       expect(ttsCallArgs.response_modalities).toEqual(["audio"]);
+      expect(ttsCallOpts).toMatchObject({
+        maxRetries: 0,
+        retries: { strategy: "attempt-count-backoff", maxRetries: 0 },
+      });
     });
 
     it("wraps raw PCM audio in a 44-byte RIFF/WAVE header", () => {
