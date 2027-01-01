@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { corsPreflight, withCors } from "@/lib/cors";
 import { getGeminiClient, isGeminiConfigured, MODELS } from "@/lib/gemini/client";
 import {
   getCachedValue,
@@ -201,6 +202,10 @@ export function ensureBrowserPlayableAudio(
   };
 }
 
+export async function OPTIONS(): Promise<NextResponse> {
+  return corsPreflight();
+}
+
 export async function POST(
   request: Request,
 ): Promise<NextResponse<ScreenReaderTtsResponse | { error: string }>> {
@@ -208,38 +213,38 @@ export async function POST(
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+    return withCors(NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }));
   }
 
   const parsed = ScreenReaderTtsRequestSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       { error: "Invalid request payload for screen reader TTS." },
       { status: 400 },
-    );
+    ));
   }
 
   if (!isGeminiConfigured()) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         configured: false,
         fallback: "web_speech",
         reason: "GEMINI_API_KEY is not configured.",
       },
       { status: 200 },
-    );
+    ));
   }
 
   const client = getGeminiClient();
   if (!client) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         configured: false,
         fallback: "web_speech",
         reason: "GEMINI_API_KEY is not configured.",
       },
       { status: 200 },
-    );
+    ));
   }
 
   const { text, voice } = parsed.data;
@@ -252,13 +257,13 @@ export async function POST(
 
   const cached = getCachedValue<ScreenReaderTtsResponse>(cacheKey);
   if (cached) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         ...cached,
         latencyMs: 1,
       },
       { status: 200 },
-    );
+    ));
   }
 
   const startedAt = Date.now();
@@ -281,7 +286,7 @@ export async function POST(
     const extracted = extractAudioFromInteraction(interaction);
 
     if (!extracted) {
-      return NextResponse.json(
+      return withCors(NextResponse.json(
         {
           configured: true,
           model: MODELS.TTS,
@@ -290,7 +295,7 @@ export async function POST(
           reason: "No audio payload returned by Gemini TTS; falling back to Web Speech.",
         },
         { status: 200 },
-      );
+      ));
     }
 
     const playable = ensureBrowserPlayableAudio(
@@ -307,10 +312,10 @@ export async function POST(
     };
 
     setCachedValue(cacheKey, responsePayload);
-    return NextResponse.json(responsePayload, { status: 200 });
+    return withCors(NextResponse.json(responsePayload, { status: 200 }));
   } catch (err) {
     const latencyMs = Math.max(1, Date.now() - startedAt);
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         configured: true,
         model: MODELS.TTS,
@@ -319,6 +324,6 @@ export async function POST(
         reason: sanitizeErrorMessage(err),
       },
       { status: 200 },
-    );
+    ));
   }
 }

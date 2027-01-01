@@ -48,6 +48,10 @@ function jsonRequest(url: string, body: unknown): Request {
   });
 }
 
+async function readJson<T = Record<string, unknown>>(res: Response): Promise<T> {
+  return (await res.json()) as T;
+}
+
 describe("API routes", () => {
   beforeEach(() => {
     mockState.configured = false;
@@ -59,7 +63,7 @@ describe("API routes", () => {
     it("returns { configured: false } cleanly without leaking secrets", async () => {
       const res = await getHealth();
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await readJson(res);
       expect(body).toEqual({ configured: false });
       expect(Object.keys(body)).toEqual(["configured"]);
     });
@@ -68,7 +72,7 @@ describe("API routes", () => {
       mockState.configured = true;
       const res = await getHealth();
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ configured: true });
+      expect(await readJson(res)).toEqual({ configured: true });
     });
   });
 
@@ -81,7 +85,7 @@ describe("API routes", () => {
         })
       );
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await readJson(res);
       expect(body.configured).toBe(false);
       expect(body.mode).toBe("unconfigured");
       expect(body.latencyMs).toBe(0);
@@ -127,7 +131,7 @@ describe("API routes", () => {
         })
       );
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await readJson(res);
       expect(body.configured).toBe(true);
       expect(body.model).toBe("gemini-decision-2");
       expect(body.outputTokens).toBe(0);
@@ -143,7 +147,7 @@ describe("API routes", () => {
         jsonRequest("http://localhost:3000/api/compile-patch", { html })
       );
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await readJson(res);
       expect(body.status).toBe("unconfigured");
       expect(body.patchedHtml).toBe(html);
       expect(body.latencyMs).toBe(0);
@@ -186,7 +190,7 @@ describe("API routes", () => {
       );
 
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await readJson(res);
       expect(body.patchedHtml).toBe(patchedHtml);
       expect(body.model).toBe("gemini-4-hydrogen");
       expect(body.unifiedDiff).toContain('lang="en"');
@@ -205,7 +209,7 @@ describe("API routes", () => {
         })
       );
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await readJson(res);
       expect(body.configured).toBe(false);
       expect(body.fallback).toBe("web_speech");
       expect(mockInteractionsCreate).not.toHaveBeenCalled();
@@ -235,7 +239,7 @@ describe("API routes", () => {
         })
       );
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await readJson(res);
       expect(body.configured).toBe(true);
       expect(body.model).toBe("gemini-3.8-flash-tts");
       expect(body.audioBase64).toBe("UklGRiQAAABXQVZF");
@@ -276,7 +280,7 @@ describe("API routes", () => {
         })
       );
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await readJson(res);
       expect(body.configured).toBe(true);
       expect(body.fallback).toBe("web_speech");
     });
@@ -296,14 +300,14 @@ describe("API routes", () => {
       const res1 = await postScreenReaderTts(
         jsonRequest("http://localhost:3000/api/screen-reader-tts", { text })
       );
-      const body1 = await res1.json();
+      const body1 = await readJson(res1);
       expect(res1.status).toBe(200);
       expect(body1.audioBase64).toBe("UklGRiQAAABXQVZF");
 
       const res2 = await postScreenReaderTts(
         jsonRequest("http://localhost:3000/api/screen-reader-tts", { text })
       );
-      const body2 = await res2.json();
+      const body2 = await readJson(res2);
       expect(res2.status).toBe(200);
       expect(body2.audioBase64).toBe("UklGRiQAAABXQVZF");
       expect(body2.latencyMs).toBe(1);

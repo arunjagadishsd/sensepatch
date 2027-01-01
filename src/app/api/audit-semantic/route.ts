@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { corsPreflight, withCors } from "@/lib/cors";
 import type { Decisions } from "@google/genai";
 import { getGeminiClient, isGeminiConfigured, MODELS } from "@/lib/gemini/client";
 import {
@@ -135,6 +136,10 @@ function parseGateAnswer(
   };
 }
 
+export async function OPTIONS(): Promise<NextResponse> {
+  return corsPreflight();
+}
+
 export async function POST(
   request: Request,
 ): Promise<NextResponse<SemanticGateResult | { error: string }>> {
@@ -142,19 +147,19 @@ export async function POST(
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+    return withCors(NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }));
   }
 
   const parsed = AuditSemanticRequestSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       { error: "Invalid request payload for semantic audit." },
       { status: 400 },
-    );
+    ));
   }
 
   if (!isGeminiConfigured()) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         configured: false,
         model: MODELS.DECISION,
@@ -168,12 +173,12 @@ export async function POST(
         overallScore: 0,
       },
       { status: 200 },
-    );
+    ));
   }
 
   const client = getGeminiClient();
   if (!client) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         configured: false,
         model: MODELS.DECISION,
@@ -187,7 +192,7 @@ export async function POST(
         overallScore: 0,
       },
       { status: 200 },
-    );
+    ));
   }
 
   const { compactA11yTree, imageBase64, imageMimeType, presetId, htmlHash } =
@@ -213,13 +218,13 @@ export async function POST(
 
   const cached = getCachedValue<SemanticGateResult>(cacheKey);
   if (cached) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         ...cached,
         cacheHit: true,
       },
       { status: 200 },
-    );
+    ));
   }
 
   const input: Array<Decisions.DecisionInputContent> = [];
@@ -291,10 +296,10 @@ export async function POST(
     };
 
     setCachedValue(cacheKey, result);
-    return NextResponse.json(result, { status: 200 });
+    return withCors(NextResponse.json(result, { status: 200 }));
   } catch (err) {
     const latencyMs = Math.max(1, Date.now() - startedAt);
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         configured: true,
         model: MODELS.DECISION,
@@ -309,6 +314,6 @@ export async function POST(
         error: sanitizeErrorMessage(err),
       },
       { status: 502 },
-    );
+    ));
   }
 }

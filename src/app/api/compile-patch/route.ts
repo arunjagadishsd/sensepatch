@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createTwoFilesPatch } from "diff";
+import { corsPreflight, withCors } from "@/lib/cors";
 import { getGeminiClient, isGeminiConfigured, MODELS } from "@/lib/gemini/client";
 import { runWithModelCascade, trimForGemma } from "@/lib/gemini/cascade";
 import type { PatchCompileTurn } from "@/types/audit";
@@ -229,6 +230,10 @@ function parsePatchJson(rawText: string): z.infer<typeof PatchOutputSchema> | nu
   return null;
 }
 
+export async function OPTIONS(): Promise<NextResponse> {
+  return corsPreflight();
+}
+
 export async function POST(
   request: Request,
 ): Promise<NextResponse<PatchCompileTurn | { error: string }>> {
@@ -236,22 +241,22 @@ export async function POST(
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+    return withCors(NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }));
   }
 
   const parsedRequest = CompilePatchRequestSchema.safeParse(body);
   if (!parsedRequest.success) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       { error: "Invalid request payload for patch compilation." },
       { status: 400 },
-    );
+    ));
   }
 
   const payload = parsedRequest.data;
   const turn = payload.turn ?? 1;
 
   if (!isGeminiConfigured()) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         turn,
         model: MODELS.PATCH_PRIMARY,
@@ -262,12 +267,12 @@ export async function POST(
         status: "unconfigured",
       },
       { status: 200 },
-    );
+    ));
   }
 
   const client = getGeminiClient();
   if (!client) {
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         turn,
         model: MODELS.PATCH_PRIMARY,
@@ -278,7 +283,7 @@ export async function POST(
         status: "unconfigured",
       },
       { status: 200 },
-    );
+    ));
   }
 
   const prompt = buildPatchPrompt(payload);
@@ -324,7 +329,7 @@ export async function POST(
         : undefined;
 
     if (!patchOutput) {
-      return NextResponse.json(
+      return withCors(NextResponse.json(
         {
           turn,
           interactionId,
@@ -339,7 +344,7 @@ export async function POST(
           error: "Schema validation failed for compiled patch JSON.",
         },
         { status: 502 },
-      );
+      ));
     }
 
     const unifiedDiff = createTwoFilesPatch(
@@ -365,10 +370,10 @@ export async function POST(
       status: "applied",
     };
 
-    return NextResponse.json(result, { status: 200 });
+    return withCors(NextResponse.json(result, { status: 200 }));
   } catch (err) {
     const latencyMs = Math.max(1, Date.now() - startedAt);
-    return NextResponse.json(
+    return withCors(NextResponse.json(
       {
         turn,
         previousInteractionId: payload.previousInteractionId,
@@ -381,6 +386,6 @@ export async function POST(
         error: sanitizeErrorMessage(err),
       },
       { status: 502 },
-    );
+    ));
   }
 }

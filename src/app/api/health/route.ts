@@ -1,6 +1,11 @@
 import { connection, NextResponse } from "next/server";
+import { corsPreflight, withCors } from "@/lib/cors";
 import { isGeminiConfigured } from "@/lib/gemini/client";
 import type { HealthResponse } from "@/types/audit";
+
+export async function OPTIONS(): Promise<NextResponse> {
+  return corsPreflight();
+}
 
 /**
  * Returns only whether GEMINI_API_KEY is configured server-side.
@@ -13,8 +18,7 @@ export async function GET(): Promise<NextResponse<HealthResponse>> {
     // Allows direct unit testing outside a Next.js request context.
   }
 
-  return NextResponse.json(
-    { configured: isGeminiConfigured() },
-    { status: 200 },
+  return withCors(
+    NextResponse.json({ configured: isGeminiConfigured() }, { status: 200 }),
   );
 }
