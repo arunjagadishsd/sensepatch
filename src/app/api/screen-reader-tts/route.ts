@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getGeminiClient, isGeminiConfigured, MODELS } from "@/lib/gemini/client";
+import {
+  getCachedValue,
+  hashContent,
+  setCachedValue,
+} from "@/lib/gemini/cascade";
 import type { ScreenReaderTtsResponse } from "@/types/audit";
 
 const ScreenReaderTtsRequestSchema = z.object({
@@ -238,6 +243,24 @@ export async function POST(
   }
 
   const { text, voice } = parsed.data;
+  const cacheKey = hashContent({
+    v: 1,
+    model: MODELS.TTS,
+    voice: voice ?? null,
+    text,
+  });
+
+  const cached = getCachedValue<ScreenReaderTtsResponse>(cacheKey);
+  if (cached) {
+    return NextResponse.json(
+      {
+        ...cached,
+        latencyMs: 1,
+      },
+      { status: 200 },
+    );
+  }
+
   const startedAt = Date.now();
 
   try {
@@ -275,16 +298,16 @@ export async function POST(
       extracted.mimeType,
     );
 
-    return NextResponse.json(
-      {
-        configured: true,
-        model: MODELS.TTS,
-        audioBase64: playable.audioBase64,
-        mimeType: playable.mimeType,
-        latencyMs,
-      },
-      { status: 200 },
-    );
+    const responsePayload: ScreenReaderTtsResponse = {
+      configured: true,
+      model: MODELS.TTS,
+      audioBase64: playable.audioBase64,
+      mimeType: playable.mimeType,
+      latencyMs,
+    };
+
+    setCachedValue(cacheKey, responsePayload);
+    return NextResponse.json(responsePayload, { status: 200 });
   } catch (err) {
     const latencyMs = Math.max(1, Date.now() - startedAt);
     return NextResponse.json(

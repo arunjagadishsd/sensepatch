@@ -280,5 +280,34 @@ describe("API routes", () => {
       expect(body.configured).toBe(true);
       expect(body.fallback).toBe("web_speech");
     });
+
+    it("serves repeated identical TTS requests from the LRU cache without re-calling Gemini", async () => {
+      mockState.configured = true;
+      mockInteractionsCreate.mockResolvedValueOnce({
+        id: "v1_tts_cached_test",
+        output_audio: {
+          type: "audio",
+          data: "UklGRiQAAABXQVZF",
+          mime_type: "audio/wav",
+        },
+      });
+
+      const text = "Unique cached screen-reader phrase for LRU test";
+      const res1 = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", { text })
+      );
+      const body1 = await res1.json();
+      expect(res1.status).toBe(200);
+      expect(body1.audioBase64).toBe("UklGRiQAAABXQVZF");
+
+      const res2 = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", { text })
+      );
+      const body2 = await res2.json();
+      expect(res2.status).toBe(200);
+      expect(body2.audioBase64).toBe("UklGRiQAAABXQVZF");
+      expect(body2.latencyMs).toBe(1);
+      expect(mockInteractionsCreate).toHaveBeenCalledTimes(1);
+    });
   });
 });

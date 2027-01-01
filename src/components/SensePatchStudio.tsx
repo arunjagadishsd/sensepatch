@@ -126,29 +126,33 @@ async function rasterizeHtmlTo512Png(
       const parser = new DOMParser();
       const parsed = parser.parseFromString(html, "text/html");
       const serializer = new XMLSerializer();
-      const bodyMarkup = parsed.body
-        ? serializer.serializeToString(parsed.body)
-        : "";
       const styleTexts = Array.from(parsed.querySelectorAll("style"))
         .map((s) => s.textContent ?? "")
-        .join("\n");
+        .join("\n")
+        .replace(/]]>/g, "]]&gt;");
+
+      const bodyClone = parsed.body.cloneNode(true) as HTMLElement;
+      bodyClone
+        .querySelectorAll("script, style, iframe")
+        .forEach((el) => el.remove());
+
+      const bodyChildrenMarkup = Array.from(bodyClone.childNodes)
+        .map((node) => serializer.serializeToString(node))
+        .join("");
 
       const svgMarkup = [
         `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="720" viewBox="0 0 1024 720">`,
         `<foreignObject width="100%" height="100%">`,
-        `<div xmlns="http://www.w3.org/1999/xhtml" style="width:1024px;height:720px;overflow:hidden;background:#ffffff;color:#111827;">`,
-        `<style>${styleTexts.replace(/<\/style/gi, "")}</style>`,
-        bodyMarkup,
+        `<div xmlns="http://www.w3.org/1999/xhtml" style="width:1024px;height:720px;overflow:hidden;background:#ffffff;color:#111827;font-family:system-ui,-apple-system,sans-serif;">`,
+        `<style><![CDATA[${styleTexts}]]></style>`,
+        bodyChildrenMarkup,
         `</div>`,
         `</foreignObject>`,
         `</svg>`,
       ].join("");
 
       const img = new Image();
-      const svgBlob = new Blob([svgMarkup], {
-        type: "image/svg+xml;charset=utf-8",
-      });
-      const url = URL.createObjectURL(svgBlob);
+      const dataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
 
       img.onload = () => {
         try {
@@ -157,7 +161,6 @@ async function rasterizeHtmlTo512Png(
           canvas.height = 360;
           const ctx = canvas.getContext("2d");
           if (!ctx) {
-            URL.revokeObjectURL(url);
             resolve(undefined);
             return;
           }
@@ -165,7 +168,6 @@ async function rasterizeHtmlTo512Png(
           ctx.fillRect(0, 0, 512, 360);
           ctx.drawImage(img, 0, 0, 512, 360);
           const dataUrl = canvas.toDataURL("image/png");
-          URL.revokeObjectURL(url);
           const commaIdx = dataUrl.indexOf(",");
           if (commaIdx === -1) {
             resolve(undefined);
@@ -176,17 +178,15 @@ async function rasterizeHtmlTo512Png(
             mimeType: "image/png",
           });
         } catch {
-          URL.revokeObjectURL(url);
           resolve(undefined);
         }
       };
 
       img.onerror = () => {
-        URL.revokeObjectURL(url);
         resolve(undefined);
       };
 
-      img.src = url;
+      img.src = dataUri;
     } catch {
       resolve(undefined);
     }

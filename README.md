@@ -82,9 +82,25 @@ npm run test:e2e
 npm run test:load
 ```
 
-## Deploying to Vercel
+## Deploying to Cloudflare Workers (`vinext`)
 
-1. Push the repository to GitHub and import it into Vercel (Framework Preset: **Next.js**).
-2. Under **Project Settings → Environment Variables**, add:
-   - `GEMINI_API_KEY` — your server-only Google Gemini API key.
-3. Deploy. Verify live status via `GET /api/health` (returns `{ "configured": true }` or `{ "configured": false }` without exposing any secret details).
+SensePatch runs on Cloudflare Workers using [`vinext`](https://github.com/cloudflare/vinext) + `@cloudflare/vite-plugin`:
+
+```powershell
+# 1. Build the Cloudflare Workers bundle (RSC + SSR + client assets)
+npm run build:vinext
+
+# 2. Preview locally inside workerd (copy .env.local to .dev.vars for local secrets)
+npm run dev:vinext
+
+# 3. Deploy to Cloudflare Workers
+npm run deploy:vinext
+```
+
+Set your server-only `GEMINI_API_KEY` secret in Cloudflare (never commit `.env.local` or `.dev.vars`):
+
+```powershell
+npx wrangler secret put GEMINI_API_KEY
+```
+
+Verify live status via `GET /api/health` (returns `{ "configured": true }` or `{ "configured": false }` without exposing any secret details). `next.config.ts` and `npm run build` also remain intact if you ever want to run or host on Node/Vercel.
