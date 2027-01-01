@@ -38,6 +38,7 @@ export type HarnessOutboundMessage =
         keyboardExitControl?: string;
         trapReason?: string;
         eventNotice?: string;
+        nextAnnouncement?: string;
       };
     };
 
@@ -906,6 +907,64 @@ const HARNESS_RUNTIME_SCRIPT = `
     return nodes;
   }
 
+  function probeElementTabTrap(el) {
+    if (!el || isOverlayNode(el)) {
+      return { blocksTabForward: false, blocksTabBackward: false, isTrapped: false };
+    }
+    function probeDir(shiftKey) {
+      var ev = new KeyboardEvent("keydown", {
+        key: "Tab",
+        code: "Tab",
+        shiftKey: shiftKey,
+        bubbles: true,
+        cancelable: true
+      });
+      var attemptedFocusEl = null;
+      var activeElementShadowed = false;
+      var origActiveElementDesc = null;
+      withSuppressedFocus(function () {
+        var suppressedFocus = HTMLElement.prototype.focus;
+        HTMLElement.prototype.focus = function () {
+          attemptedFocusEl = this;
+        };
+        try {
+          origActiveElementDesc = Object.getOwnPropertyDescriptor(document, "activeElement");
+          Object.defineProperty(document, "activeElement", {
+            configurable: true,
+            get: function () {
+              return el;
+            }
+          });
+          activeElementShadowed = true;
+        } catch (err) {}
+        try {
+          el.dispatchEvent(ev);
+        } catch (err) {}
+        finally {
+          if (activeElementShadowed) {
+            try {
+              if (origActiveElementDesc) {
+                Object.defineProperty(document, "activeElement", origActiveElementDesc);
+              } else {
+                delete document.activeElement;
+              }
+            } catch (err) {}
+          }
+          HTMLElement.prototype.focus = suppressedFocus;
+        }
+      });
+      var movedElsewhere = Boolean(attemptedFocusEl && attemptedFocusEl !== el && isVisible(attemptedFocusEl));
+      return Boolean(ev.defaultPrevented && !movedElsewhere);
+    }
+    var blocksTabForward = probeDir(false);
+    var blocksTabBackward = probeDir(true);
+    return {
+      blocksTabForward: blocksTabForward,
+      blocksTabBackward: blocksTabBackward,
+      isTrapped: blocksTabForward || blocksTabBackward
+    };
+  }
+
   function detectFocusTraps() {
     var modals = document.querySelectorAll('[role="dialog"], .modal, [data-modal]');
     var traps = [];
@@ -970,8 +1029,50 @@ const HARNESS_RUNTIME_SCRIPT = `
           severity: probe.isTrueKeyboardTrap ? "critical" : "serious",
           isTrueKeyboardTrap: probe.isTrueKeyboardTrap,
           hasKeyboardExitControl: probe.hasKeyboardExitControl,
-          keyboardExitControl: probe.keyboardExitControl
+          keyboardExitControl: probe.keyboardExitControl,
+          trapKind: "modal"
         });
+      }
+    }
+
+    var modalList = collectModalElements();
+    var nonModalCandidates = document.querySelectorAll(FOCUSABLE_SELECTOR);
+    var elemChecked = 0;
+    var elemTrapIdx = 0;
+    for (var ni = 0; ni < nonModalCandidates.length && elemChecked < 60; ni++) {
+      var nmEl = nonModalCandidates[ni];
+      if (!isElementFocusableCandidate(nmEl, true)) continue;
+      if (isElementInsideAnyModal(nmEl, modalList)) continue;
+      elemChecked++;
+      var elemProbe = probeElementTabTrap(nmEl);
+      if (elemProbe.isTrapped) {
+        var dirText =
+          elemProbe.blocksTabForward && elemProbe.blocksTabBackward
+            ? "Tab and Shift+Tab"
+            : elemProbe.blocksTabForward
+              ? "Tab"
+              : "Shift+Tab";
+        var elSel = buildSelector(nmEl);
+        var elRole = getImplicitRole(nmEl);
+        var elLabel = (getLabelText(nmEl) || "").slice(0, 40);
+        traps.push({
+          id: "element-trap-" + elemTrapIdx,
+          selector: elSel,
+          title: "Keyboard trap on " + elRole + (elLabel ? ' "' + elLabel + '"' : ""),
+          description:
+            dirText +
+            " navigation is blocked on " +
+            elSel +
+            " (keydown preventDefault prevents keyboard users from leaving this control).",
+          blocksEscape: false,
+          blocksTabEscape: true,
+          hasFocusableClose: true,
+          severity: "critical",
+          isTrueKeyboardTrap: true,
+          hasKeyboardExitControl: false,
+          trapKind: "element"
+        });
+        elemTrapIdx++;
       }
     }
 
@@ -1103,12 +1204,24 @@ const HARNESS_RUNTIME_SCRIPT = `
     var modalFocusContained = modalList.length === 0
       ? true
       : verification.length > 0 && verification.every(function (m) { return Boolean(m.focusContainment); });
+    var allTraps = trapReport && Array.isArray(trapReport.focusTraps)
+      ? trapReport.focusTraps
+      : [];
+    var elementTraps = allTraps.filter(function (t) { return t && t.trapKind === "element"; });
     var behavioralProbes = [
       {
         id: "runtime-errors",
         label: "Runtime JS errors",
         passed: errors.length === 0,
         detail: errors.length === 0 ? "0 runtime errors" : errors.join("; ")
+      },
+      {
+        id: "keyboard-tab-navigation",
+        label: "Non-modal Tab navigation",
+        passed: elementTraps.length === 0,
+        detail: elementTraps.length === 0
+          ? "Tab & Shift+Tab unblocked across controls"
+          : "Tab blocked on " + elementTraps.map(function (t) { return t.selector; }).join(", ")
       },
       {
         id: "form-controls",
@@ -1610,14 +1723,18 @@ const HARNESS_RUNTIME_SCRIPT = `
     var trappedBySelector = {};
     for (var t = 0; t < focusTraps.length; t++) {
       var trap = focusTraps[t];
-      trappedBySelector[trap.selector] = true;
-      lines.push(
-        "modal " +
-          trap.selector +
-          (trap.blocksEscape ? " [BLOCKS-ESC]" : "") +
-          (trap.blocksTabEscape ? " [TAB-TRAP]" : "") +
-          (!trap.hasFocusableClose ? " [NONFOCUSABLE-CLOSE]" : "")
-      );
+      if (trap.trapKind === "element") {
+        lines.push("element " + trap.selector + " [TAB-TRAP]");
+      } else {
+        trappedBySelector[trap.selector] = true;
+        lines.push(
+          "modal " +
+            trap.selector +
+            (trap.blocksEscape ? " [BLOCKS-ESC]" : "") +
+            (trap.blocksTabEscape ? " [TAB-TRAP]" : "") +
+            (!trap.hasFocusableClose ? " [NONFOCUSABLE-CLOSE]" : "")
+        );
+      }
     }
     for (var mv = 0; mv < modalVerification.length; mv++) {
       var mvItem = modalVerification[mv];
@@ -1811,9 +1928,48 @@ const HARNESS_RUNTIME_SCRIPT = `
         break;
       }
     }
+    var constrainedInputs = document.querySelectorAll("input, select, textarea");
+    var hasConstrainedInputsOrErrors = false;
+    var constrainedTypes = ["email", "password", "tel", "url", "number", "date", "time"];
+    for (var ci = 0; ci < constrainedInputs.length; ci++) {
+      var cEl = constrainedInputs[ci];
+      if (isOverlayNode(cEl) || !isVisible(cEl)) continue;
+      var cType = (cEl.getAttribute("type") || "").toLowerCase();
+      if (
+        cEl.hasAttribute("required") ||
+        cEl.hasAttribute("pattern") ||
+        cEl.hasAttribute("minlength") ||
+        cEl.hasAttribute("maxlength") ||
+        cEl.hasAttribute("min") ||
+        cEl.hasAttribute("max") ||
+        (cEl.getAttribute("aria-required") || "").toLowerCase() === "true" ||
+        cEl.hasAttribute("aria-invalid") ||
+        constrainedTypes.indexOf(cType) !== -1
+      ) {
+        hasConstrainedInputsOrErrors = true;
+        break;
+      }
+    }
+    if (!hasConstrainedInputsOrErrors) {
+      var errEls = document.querySelectorAll('[role="alert"], .error, .invalid, [aria-invalid="true"]');
+      for (var er = 0; er < errEls.length; er++) {
+        if (!isOverlayNode(errEls[er]) && isVisible(errEls[er])) {
+          hasConstrainedInputsOrErrors = true;
+          break;
+        }
+      }
+    }
+    if (
+      !hasConstrainedInputsOrErrors &&
+      /\\b(error|invalid|required|format|must be|enter a valid)\\b/i.test(bodyText)
+    ) {
+      hasConstrainedInputsOrErrors = true;
+    }
     var features = {
       hasForms: document.querySelectorAll("input, select, textarea, form").length > 0,
-      hasModals: document.querySelectorAll('[role="dialog"], .modal, [data-modal]').length > 0 || trapReport.focusTraps.length > 0,
+      hasModals: document.querySelectorAll('[role="dialog"], .modal, [data-modal]').length > 0,
+      hasElementFocusTrap: trapReport.focusTraps.some(function (t) { return t.trapKind === "element"; }),
+      hasConstrainedInputsOrErrors: hasConstrainedInputsOrErrors,
       hasImages: document.querySelectorAll('img, svg[role="img"]').length > 0,
       hasLinks: allLinkEls.length > 0,
       hasDeadlines: /\\b(deadline|due|cutoff|expires|by\\s+\\d|before\\s+\\d|business\\s+day)\\b/i.test(bodyText),
@@ -2026,6 +2182,54 @@ const HARNESS_RUNTIME_SCRIPT = `
       return;
     }
 
+    if (
+      !openModal &&
+      !isReset &&
+      !(msg && typeof msg.index === "number" && msg.index >= 0) &&
+      currentFocusIndex >= 0 &&
+      currentFocusIndex < total
+    ) {
+      var curNode = cachedFocusNodes[currentFocusIndex];
+      var curEl = null;
+      try {
+        curEl = curNode && curNode.selector ? document.querySelector(curNode.selector) : null;
+      } catch (err) {}
+      if (curEl) {
+        var curTrap = probeElementTabTrap(curEl);
+        var isPrevDir = Boolean(msg && msg.direction === "prev");
+        var isBlockedDir = isPrevDir ? curTrap.blocksTabBackward : curTrap.blocksTabForward;
+        if (isBlockedDir) {
+          var dirName = isPrevDir ? "Shift+Tab" : "Tab";
+          activeHighlightEl = curEl;
+          if (typeof curEl.scrollIntoView === "function") {
+            curEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+          var trappedBadge = "TRAPPED · #" + (currentFocusIndex + 1) + " · " + curNode.announcement;
+          if (highlightTimer !== null) clearTimeout(highlightTimer);
+          highlightTimer = setTimeout(function () {
+            highlightTimer = null;
+            showHighlight(curEl, trappedBadge);
+          }, 40);
+          window.parent.postMessage(
+            {
+              type: "FOCUS_STEP",
+              payload: {
+                index: currentFocusIndex,
+                total: total,
+                node: curNode,
+                inModal: false,
+                isTrapped: true,
+                trapReason: dirName + " key is blocked on this control",
+                eventNotice: dirName + " blocked! Focus is trapped on " + curNode.announcement + "."
+              }
+            },
+            "*"
+          );
+          return;
+        }
+      }
+    }
+
     if (msg && typeof msg.index === "number" && msg.index >= 0) {
       currentFocusIndex = msg.index % total;
     } else if (msg && msg.direction === "reset") {
@@ -2063,6 +2267,19 @@ const HARNESS_RUNTIME_SCRIPT = `
       }, 40);
     }
 
+    var nextAnnouncement = undefined;
+    if (total > 1) {
+      var nextNode = cachedFocusNodes[(currentFocusIndex + 1) % total];
+      if (nextNode && nextNode.announcement) {
+        var nextFlags = [];
+        if (nextNode.isNameless) nextFlags.push("unlabeled");
+        if (nextNode.isAmbiguousLink) nextFlags.push("ambiguous link");
+        nextAnnouncement =
+          nextNode.announcement +
+          (nextFlags.length > 0 ? ". Warning: " + nextFlags.join(", ") : "");
+      }
+    }
+
     window.parent.postMessage(
       {
         type: "FOCUS_STEP",
@@ -2077,7 +2294,8 @@ const HARNESS_RUNTIME_SCRIPT = `
           hasKeyboardExitControl: Boolean(trapState && trapState.hasKeyboardExitControl),
           keyboardExitControl: trapState ? trapState.keyboardExitControl : undefined,
           trapReason: trapState && trapState.trapReason ? trapState.trapReason : undefined,
-          eventNotice: msg && msg.eventNotice ? msg.eventNotice : undefined
+          eventNotice: msg && msg.eventNotice ? msg.eventNotice : undefined,
+          nextAnnouncement: nextAnnouncement
         }
       },
       "*"

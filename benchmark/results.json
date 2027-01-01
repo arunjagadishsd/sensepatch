@@ -1,22 +1,33 @@
 {
   "meta": {
-    "generatedAt": "2027-01-01T16:43:29.470Z",
+    "generatedAt": "2027-01-01T17:17:36.886Z",
     "baseUrl": "http://localhost:3000",
-    "runNonce": "810d09d9ee81",
+    "runNonce": "e050e4d391eb",
     "health": {
       "configured": true
     },
     "codeIdentity": {
-      "head": "c41652ef56a6097ff15d6f551a28fcd0d65b3f48",
-      "shortHead": "c41652e",
-      "commitDate": "2027-01-01T22:13:00+05:30",
-      "dirty": false,
-      "trackedChanges": [],
+      "head": "f58f1c61c9655eeeaeebef22c83ba970b3351868",
+      "shortHead": "f58f1c6",
+      "commitDate": "2027-01-01T22:15:23+05:30",
+      "dirty": true,
+      "trackedChanges": [
+        "M src/app/api/audit-semantic/route.ts",
+        "M src/app/api/compile-patch/route.ts",
+        "M src/components/SensePatchStudio.tsx",
+        "M src/lib/iframe-harness.ts",
+        "M src/lib/semantic-reconciler.ts",
+        "M src/lib/wcag-gates.ts",
+        "M src/types/audit.ts",
+        "M tests/unit/iframe-harness.test.ts",
+        "M tests/unit/semantic-reconciler.test.ts",
+        "M tests/unit/wcag-gates.test.ts"
+      ],
       "sourceSha256": {
-        "src/lib/iframe-harness.ts": "2c4daaf1571dd22fed1c0f86cf531b949880aa4ec46a43ece4626f52c3f968b7",
-        "src/app/api/audit-semantic/route.ts": "106da700b7c1f695ae35fca4968719ef26e66f9640e07a2e758d97a3869e2e71",
-        "src/app/api/compile-patch/route.ts": "0e64e817c2da8df04ece287399959e3b3b7f0e98bcb512412c138c59b6bcb939",
-        "src/lib/wcag-gates.ts": "0b1cc5627018ad00c3aca7b3b7b0da2cd592bd1bf0a5b1919a1f46260bc88a13",
+        "src/lib/iframe-harness.ts": "1dbe9e57d6edca293ba0e839c9ba9c5dc2b2ad297703a2f4716e7ad9708e64d4",
+        "src/app/api/audit-semantic/route.ts": "28ec36af48e00fe8fb30a7e28a5f0d31f0000bf9db9a973454328c6d854d2d34",
+        "src/app/api/compile-patch/route.ts": "f65bc93e9b2cab0432b06147b68666f9933ab9725d1f7bee095a54cbad9c1386",
+        "src/lib/wcag-gates.ts": "93801ed615c4b8e5a56e959839067d76ba083e728b5f3e2716100d09cc73554f",
         "benchmark/cases.mjs": "c54bcff6e1f7432585039387087633aadb5153b67dd140c4d0a6aa11f34015fc",
         "benchmark/run-benchmark.mjs": "4386f150016c32775187f822758f7381d95639d3036462c1e9abc03fe64b452c",
         "package.json": "5540ba6cd12f04fd8237adb994cdff83c5a89d5c5e317fd1e070d74f24ebc686",
@@ -24,7 +35,7 @@
       }
     },
     "sourceHashes": {
-      "src/lib/iframe-harness.ts": "2c4daaf1571dd22fed1c0f86cf531b949880aa4ec46a43ece4626f52c3f968b7",
+      "src/lib/iframe-harness.ts": "1dbe9e57d6edca293ba0e839c9ba9c5dc2b2ad297703a2f4716e7ad9708e64d4",
       "public/axe.min.js": "b6801335d3edaf64898c92d70d8684f1727396f06f3ed7ca811c6f7412d375ab"
     },
     "runtime": {
@@ -176,22 +187,22 @@
       "errorDetails": []
     },
     "latency": {
-      "rawAxeMs": 62,
-      "rawAxeMinMs": 53,
-      "rawAxeMaxMs": 1180,
-      "harnessWallMs": 264,
-      "harnessWallMinMs": 219,
-      "harnessWallMaxMs": 303,
-      "semanticLatencyMs": 458,
-      "semanticLatencyMinMs": 327,
-      "semanticLatencyMaxMs": 670,
-      "endToEndMs": 921,
-      "endToEndMinMs": 788,
-      "endToEndMaxMs": 1096,
+      "rawAxeMs": 52,
+      "rawAxeMinMs": 45,
+      "rawAxeMaxMs": 1264,
+      "harnessWallMs": 227,
+      "harnessWallMinMs": 212,
+      "harnessWallMaxMs": 248,
+      "semanticLatencyMs": 440,
+      "semanticLatencyMinMs": 284,
+      "semanticLatencyMaxMs": 530,
+      "endToEndMs": 842,
+      "endToEndMinMs": 715,
+      "endToEndMaxMs": 1005,
       "endToEndCount": 25,
-      "repairMedianSec": 9.614999999999998,
-      "repairMinSec": 8.51,
-      "repairMaxSec": 16.98,
+      "repairMedianSec": 9.06,
+      "repairMinSec": 7.19,
+      "repairMaxSec": 18.41,
       "repairLatencyCount": 6
     },
     "networkCounts": {
@@ -232,17 +243,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 1180,
+        "durationMs": 1264,
         "passesCount": 29,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 1434,
+        "wallMs": 1477,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:31.901Z",
-        "durationMs": 82,
+        "timestamp": "2027-01-01T17:17:39.200Z",
+        "durationMs": 72,
         "passesCount": 31,
         "incompleteCount": 0,
         "violations": [],
@@ -259,7 +270,8 @@
             "severity": "serious",
             "isTrueKeyboardTrap": false,
             "hasKeyboardExitControl": true,
-            "keyboardExitControl": "Close"
+            "keyboardExitControl": "Close",
+            "trapKind": "modal"
           }
         ],
         "modalVerification": [
@@ -279,6 +291,8 @@
         "features": {
           "hasForms": false,
           "hasModals": true,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -315,6 +329,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -342,10 +362,10 @@
         },
         "focusNodesCount": 2,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 268,
+        "harnessWallMs": 239,
         "screenshotBytes": 24297,
         "screenshotSha256": "c86df16723258a47af1db9e1169c67f726881aba44c491cb24e4ad9f63fd0b87",
-        "screenshotWallMs": 210,
+        "screenshotWallMs": 186,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -355,8 +375,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 494,
-        "wallMs": 541,
+        "latencyMs": 530,
+        "wallMs": 580,
         "inputTokens": 2061,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -474,10 +494,10 @@
             "type": "noul",
             "probability": 0.9419034816178019,
             "score": null,
-            "passed": true,
+            "passed": false,
             "severity": "serious",
-            "reason": "Passed (94% compliant, 94% confidence)",
-            "evidence": null
+            "reason": "Browser keyboard probe detected a focus trap blocking Tab or dialog exit.",
+            "evidence": "Observed: deterministic keyboard probe detected 1 focus trap(s)"
           },
           {
             "id": "hierarchy_visual_clarity",
@@ -547,11 +567,13 @@
         ],
         "failingGateIds": [
           "focus_no_modal_trap",
-          "focus_escape_dismissal"
+          "focus_escape_dismissal",
+          "focus_logical_order"
         ],
         "actionableFailingGateIds": [
           "focus_no_modal_trap",
-          "focus_escape_dismissal"
+          "focus_escape_dismissal",
+          "focus_logical_order"
         ],
         "advisoryGateIds": [],
         "reconciledGateCount": 0,
@@ -560,8 +582,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1127,
-      "endToEndAuditMs": 1019,
+      "flowWallMs": 1100,
+      "endToEndAuditMs": 1005,
       "detection": {
         "expectedId": "modal-escape-blocked",
         "baselineHits": [],
@@ -604,17 +626,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 74,
+        "durationMs": 52,
         "passesCount": 29,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 311,
+        "wallMs": 229,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:33.401Z",
-        "durationMs": 88,
+        "timestamp": "2027-01-01T17:17:40.545Z",
+        "durationMs": 63,
         "passesCount": 31,
         "incompleteCount": 0,
         "violations": [],
@@ -631,7 +653,8 @@
             "severity": "serious",
             "isTrueKeyboardTrap": false,
             "hasKeyboardExitControl": true,
-            "keyboardExitControl": "Close"
+            "keyboardExitControl": "Close",
+            "trapKind": "modal"
           }
         ],
         "modalVerification": [
@@ -651,6 +674,8 @@
         "features": {
           "hasForms": false,
           "hasModals": true,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -687,6 +712,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -714,10 +745,10 @@
         },
         "focusNodesCount": 1,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 303,
+        "harnessWallMs": 240,
         "screenshotBytes": 22789,
         "screenshotSha256": "f6200698116a1ef540f385dc578bb1657e1403f048cec31350eff302d20290ef",
-        "screenshotWallMs": 188,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -727,8 +758,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 450,
-        "wallMs": 472,
+        "latencyMs": 417,
+        "wallMs": 433,
         "inputTokens": 2053,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -846,10 +877,10 @@
             "type": "noul",
             "probability": 0.7903584463952609,
             "score": null,
-            "passed": true,
+            "passed": false,
             "severity": "serious",
-            "reason": "Passed (79% compliant, 79% confidence)",
-            "evidence": null
+            "reason": "Browser keyboard probe detected a focus trap blocking Tab or dialog exit.",
+            "evidence": "Observed: deterministic keyboard probe detected 1 focus trap(s)"
           },
           {
             "id": "hierarchy_visual_clarity",
@@ -918,10 +949,12 @@
           }
         ],
         "failingGateIds": [
-          "focus_no_modal_trap"
+          "focus_no_modal_trap",
+          "focus_logical_order"
         ],
         "actionableFailingGateIds": [
-          "focus_no_modal_trap"
+          "focus_no_modal_trap",
+          "focus_logical_order"
         ],
         "advisoryGateIds": [],
         "reconciledGateCount": 1,
@@ -930,8 +963,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1091,
-      "endToEndAuditMs": 963,
+      "flowWallMs": 933,
+      "endToEndAuditMs": 842,
       "detection": {
         "expectedId": "modal-tab-trap",
         "baselineHits": [],
@@ -972,17 +1005,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 62,
+        "durationMs": 55,
         "passesCount": 31,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 265,
+        "wallMs": 230,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:34.680Z",
-        "durationMs": 78,
+        "timestamp": "2027-01-01T17:17:41.689Z",
+        "durationMs": 68,
         "passesCount": 33,
         "incompleteCount": 0,
         "violations": [],
@@ -999,7 +1032,8 @@
             "severity": "serious",
             "isTrueKeyboardTrap": false,
             "hasKeyboardExitControl": true,
-            "keyboardExitControl": "Cancel"
+            "keyboardExitControl": "Cancel",
+            "trapKind": "modal"
           }
         ],
         "modalVerification": [
@@ -1019,6 +1053,8 @@
         "features": {
           "hasForms": false,
           "hasModals": true,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -1055,6 +1091,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -1082,10 +1124,10 @@
         },
         "focusNodesCount": 2,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 254,
+        "harnessWallMs": 232,
         "screenshotBytes": 23075,
         "screenshotSha256": "4ac4f5c079e14e13807208f33589e8106bd8b3245d5e8f839bf4ab35899d1ae3",
-        "screenshotWallMs": 210,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -1095,8 +1137,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 508,
-        "wallMs": 530,
+        "latencyMs": 498,
+        "wallMs": 514,
         "inputTokens": 2061,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -1304,8 +1346,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1097,
-      "endToEndAuditMs": 994,
+      "flowWallMs": 1061,
+      "endToEndAuditMs": 915,
       "detection": {
         "expectedId": "modal-nonfocusable-close-div",
         "baselineHits": [],
@@ -1346,17 +1388,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 67,
+        "durationMs": 55,
         "passesCount": 30,
         "incompleteCount": 1,
         "violations": [],
-        "wallMs": 267,
+        "wallMs": 233,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:36.076Z",
-        "durationMs": 86,
+        "timestamp": "2027-01-01T17:17:42.992Z",
+        "durationMs": 68,
         "passesCount": 32,
         "incompleteCount": 1,
         "violations": [],
@@ -1373,7 +1415,8 @@
             "severity": "serious",
             "isTrueKeyboardTrap": false,
             "hasKeyboardExitControl": true,
-            "keyboardExitControl": "Back"
+            "keyboardExitControl": "Back",
+            "trapKind": "modal"
           }
         ],
         "modalVerification": [
@@ -1393,6 +1436,8 @@
         "features": {
           "hasForms": false,
           "hasModals": true,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": true,
@@ -1429,6 +1474,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -1456,10 +1507,10 @@
         },
         "focusNodesCount": 2,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 264,
+        "harnessWallMs": 227,
         "screenshotBytes": 23704,
         "screenshotSha256": "1c579150aa00bcd065c3f3fc272ac5d567eab3f6fb09bb6d745d6d3adfb4bcde",
-        "screenshotWallMs": 186,
+        "screenshotWallMs": 171,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -1469,8 +1520,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 441,
-        "wallMs": 459,
+        "latencyMs": 451,
+        "wallMs": 467,
         "inputTokens": 2385,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -1721,8 +1772,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1021,
-      "endToEndAuditMs": 909,
+      "flowWallMs": 962,
+      "endToEndAuditMs": 865,
       "detection": {
         "expectedId": "modal-negative-tabindex-close",
         "baselineHits": [],
@@ -1764,17 +1815,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 53,
+        "durationMs": 47,
         "passesCount": 16,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 256,
+        "wallMs": 226,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:37.374Z",
-        "durationMs": 100,
+        "timestamp": "2027-01-01T17:17:44.166Z",
+        "durationMs": 61,
         "passesCount": 17,
         "incompleteCount": 0,
         "violations": [
@@ -1799,6 +1850,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -1835,6 +1888,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -1862,10 +1921,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 285,
+        "harnessWallMs": 228,
         "screenshotBytes": 14942,
         "screenshotSha256": "1f93f16462264748c8097301a4f019828530fa9779161a701854066e13319849",
-        "screenshotWallMs": 187,
+        "screenshotWallMs": 166,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -1875,8 +1934,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 483,
-        "wallMs": 500,
+        "latencyMs": 388,
+        "wallMs": 402,
         "inputTokens": 1695,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -2028,8 +2087,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1084,
-      "endToEndAuditMs": 972,
+      "flowWallMs": 911,
+      "endToEndAuditMs": 796,
       "detection": {
         "expectedId": "clickable-div-card",
         "baselineHits": [],
@@ -2072,17 +2131,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 68,
+        "durationMs": 45,
         "passesCount": 16,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 269,
+        "wallMs": 215,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:38.681Z",
-        "durationMs": 67,
+        "timestamp": "2027-01-01T17:17:45.287Z",
+        "durationMs": 56,
         "passesCount": 17,
         "incompleteCount": 0,
         "violations": [
@@ -2104,6 +2163,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -2140,6 +2201,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -2167,10 +2234,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 248,
+        "harnessWallMs": 216,
         "screenshotBytes": 14275,
         "screenshotSha256": "d92e3d3ec35baa5dd752f7f60fc3a119111f285241f502339cc1d459e0f5aa75",
-        "screenshotWallMs": 189,
+        "screenshotWallMs": 168,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -2180,8 +2247,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 410,
-        "wallMs": 427,
+        "latencyMs": 431,
+        "wallMs": 453,
         "inputTokens": 1693,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -2331,8 +2398,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 977,
-      "endToEndAuditMs": 864,
+      "flowWallMs": 1034,
+      "endToEndAuditMs": 837,
       "detection": {
         "expectedId": "clickable-span-action",
         "baselineHits": [],
@@ -2375,17 +2442,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 55,
+        "durationMs": 52,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 244,
+        "wallMs": 229,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:39.917Z",
-        "durationMs": 77,
+        "timestamp": "2027-01-01T17:17:46.549Z",
+        "durationMs": 67,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [
@@ -2407,6 +2474,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -2443,6 +2512,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -2470,10 +2545,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 272,
+        "harnessWallMs": 228,
         "screenshotBytes": 16081,
         "screenshotSha256": "03198712c525dc2af6fbb8b3db8d5faac946994844ff9970144af5777e944e1e",
-        "screenshotWallMs": 185,
+        "screenshotWallMs": 168,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -2483,8 +2558,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 419,
-        "wallMs": 438,
+        "latencyMs": 427,
+        "wallMs": 440,
         "inputTokens": 1693,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -2636,8 +2711,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 994,
-      "endToEndAuditMs": 895,
+      "flowWallMs": 971,
+      "endToEndAuditMs": 836,
       "detection": {
         "expectedId": "clickable-li-step",
         "baselineHits": [],
@@ -2678,17 +2753,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 60,
+        "durationMs": 50,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 252,
+        "wallMs": 223,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:41.167Z",
-        "durationMs": 74,
+        "timestamp": "2027-01-01T17:17:47.742Z",
+        "durationMs": 61,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -2699,6 +2774,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -2735,6 +2812,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -2762,10 +2845,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 265,
+        "harnessWallMs": 214,
         "screenshotBytes": 15065,
         "screenshotSha256": "a0149f8cb9645cb521e50c27fd29ef3a29eb9f11fc3c4ee3e7b9cac0786a9c7e",
-        "screenshotWallMs": 168,
+        "screenshotWallMs": 167,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -2775,8 +2858,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 531,
-        "wallMs": 549,
+        "latencyMs": 441,
+        "wallMs": 456,
         "inputTokens": 1457,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -2900,8 +2983,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1091,
-      "endToEndAuditMs": 982,
+      "flowWallMs": 1003,
+      "endToEndAuditMs": 837,
       "detection": {
         "expectedId": "color-status-dots",
         "baselineHits": [],
@@ -2939,17 +3022,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 59,
+        "durationMs": 53,
         "passesCount": 22,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 254,
+        "wallMs": 228,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:42.476Z",
-        "durationMs": 69,
+        "timestamp": "2027-01-01T17:17:48.983Z",
+        "durationMs": 63,
         "passesCount": 23,
         "incompleteCount": 0,
         "violations": [],
@@ -2960,6 +3043,8 @@
         "features": {
           "hasForms": true,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": true,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -2996,6 +3081,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -3026,7 +3117,7 @@
         "harnessWallMs": 233,
         "screenshotBytes": 14120,
         "screenshotSha256": "437a184ebe9c98d72afe56a31e1182000f52029e8885932a6f37d79472059742",
-        "screenshotWallMs": 189,
+        "screenshotWallMs": 167,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -3036,8 +3127,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 462,
-        "wallMs": 478,
+        "latencyMs": 314,
+        "wallMs": 329,
         "inputTokens": 2043,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -3230,8 +3321,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 997,
-      "endToEndAuditMs": 900,
+      "flowWallMs": 855,
+      "endToEndAuditMs": 729,
       "detection": {
         "expectedId": "color-form-error",
         "baselineHits": [],
@@ -3267,17 +3358,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 62,
+        "durationMs": 50,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 262,
+        "wallMs": 227,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:43.750Z",
-        "durationMs": 72,
+        "timestamp": "2027-01-01T17:17:50.059Z",
+        "durationMs": 62,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -3288,6 +3379,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": true,
@@ -3324,6 +3417,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -3351,10 +3450,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 250,
+        "harnessWallMs": 216,
         "screenshotBytes": 20840,
         "screenshotSha256": "4450e6ff926283b8a3668467580143a80dee9d751dad3bb732e87c898adb3ba7",
-        "screenshotWallMs": 186,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -3364,8 +3463,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 458,
-        "wallMs": 473,
+        "latencyMs": 397,
+        "wallMs": 411,
         "inputTokens": 1675,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -3517,8 +3616,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1012,
-      "endToEndAuditMs": 909,
+      "flowWallMs": 1065,
+      "endToEndAuditMs": 796,
       "detection": {
         "expectedId": "color-deadline-urgency",
         "baselineHits": [],
@@ -3557,17 +3656,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 57,
+        "durationMs": 50,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 263,
+        "wallMs": 238,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:45.023Z",
-        "durationMs": 71,
+        "timestamp": "2027-01-01T17:17:51.370Z",
+        "durationMs": 58,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -3578,6 +3677,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": true,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -3614,6 +3715,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -3641,7 +3748,7 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 247,
+        "harnessWallMs": 227,
         "screenshotBytes": 18306,
         "screenshotSha256": "e63ef4367dab769b9c5d15b8e04466c4cab96c7b7372977a1419055b01afcbf6",
         "screenshotWallMs": 169,
@@ -3654,8 +3761,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 398,
-        "wallMs": 417,
+        "latencyMs": 440,
+        "wallMs": 453,
         "inputTokens": 1758,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -3820,8 +3927,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 929,
-      "endToEndAuditMs": 833,
+      "flowWallMs": 1004,
+      "endToEndAuditMs": 849,
       "detection": {
         "expectedId": "alt-filename-svg",
         "baselineHits": [],
@@ -3863,17 +3970,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 58,
+        "durationMs": 49,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 263,
+        "wallMs": 222,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:46.257Z",
-        "durationMs": 80,
+        "timestamp": "2027-01-01T17:17:52.592Z",
+        "durationMs": 57,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -3884,6 +3991,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": true,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -3920,6 +4029,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -3947,10 +4062,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 282,
+        "harnessWallMs": 218,
         "screenshotBytes": 17836,
         "screenshotSha256": "ceec2e2eff3b904a819d11daced945785fd8f328950e49659c369b18854d1f3d",
-        "screenshotWallMs": 190,
+        "screenshotWallMs": 168,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -3960,8 +4075,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 485,
-        "wallMs": 503,
+        "latencyMs": 429,
+        "wallMs": 442,
         "inputTokens": 1750,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -4126,8 +4241,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1078,
-      "endToEndAuditMs": 975,
+      "flowWallMs": 978,
+      "endToEndAuditMs": 828,
       "detection": {
         "expectedId": "alt-generic-svg",
         "baselineHits": [],
@@ -4172,7 +4287,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 65,
+        "durationMs": 53,
         "passesCount": 17,
         "incompleteCount": 0,
         "violations": [
@@ -4191,13 +4306,13 @@
             ]
           }
         ],
-        "wallMs": 291,
+        "wallMs": 241,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:47.584Z",
-        "durationMs": 64,
+        "timestamp": "2027-01-01T17:17:53.820Z",
+        "durationMs": 62,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [
@@ -4219,6 +4334,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": true,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -4255,6 +4372,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -4282,10 +4405,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 246,
+        "harnessWallMs": 231,
         "screenshotBytes": 17925,
         "screenshotSha256": "6e4d7752394e0a0f3d0e7a8dd657fca610ee837390e26185d1dd7d79a1fb82a8",
-        "screenshotWallMs": 168,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -4295,8 +4418,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 670,
-        "wallMs": 682,
+        "latencyMs": 447,
+        "wallMs": 461,
         "inputTokens": 1748,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -4459,8 +4582,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1198,
-      "endToEndAuditMs": 1096,
+      "flowWallMs": 979,
+      "endToEndAuditMs": 861,
       "detection": {
         "expectedId": "alt-missing-svg",
         "baselineHits": [
@@ -4503,17 +4626,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 53,
+        "durationMs": 48,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 248,
+        "wallMs": 225,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:49.043Z",
-        "durationMs": 72,
+        "timestamp": "2027-01-01T17:17:55.021Z",
+        "durationMs": 57,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -4524,6 +4647,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": true,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -4560,6 +4685,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -4587,10 +4718,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 252,
+        "harnessWallMs": 225,
         "screenshotBytes": 18417,
         "screenshotSha256": "a495903ffd39619246f0e8e672ab74578e3e86456e3a70bdbe6eed2e6f21ccdb",
-        "screenshotWallMs": 186,
+        "screenshotWallMs": 171,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -4601,7 +4732,7 @@
         "configured": true,
         "model": "gemini-decision-2",
         "latencyMs": 470,
-        "wallMs": 488,
+        "wallMs": 484,
         "inputTokens": 1748,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -4764,8 +4895,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1026,
-      "endToEndAuditMs": 926,
+      "flowWallMs": 1011,
+      "endToEndAuditMs": 880,
       "detection": {
         "expectedId": "alt-empty-svg",
         "baselineHits": [],
@@ -4806,17 +4937,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 83,
+        "durationMs": 61,
         "passesCount": 20,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 288,
+        "wallMs": 241,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:50.406Z",
-        "durationMs": 111,
+        "timestamp": "2027-01-01T17:17:56.291Z",
+        "durationMs": 75,
         "passesCount": 21,
         "incompleteCount": 0,
         "violations": [],
@@ -4827,6 +4958,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": true,
           "hasImages": false,
           "hasLinks": true,
           "hasDeadlines": false,
@@ -4861,6 +4994,12 @@
               "label": "Runtime JS errors",
               "passed": true,
               "detail": "0 runtime errors"
+            },
+            {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
             },
             {
               "id": "form-controls",
@@ -4918,10 +5057,10 @@
             "announcement": "link \"Read more\" (ambiguous)"
           }
         ],
-        "harnessWallMs": 299,
+        "harnessWallMs": 241,
         "screenshotBytes": 25218,
         "screenshotSha256": "ecbfeb03030555e4236536457ad5542d96c583501d37154d4e0809c1fea2c477",
-        "screenshotWallMs": 190,
+        "screenshotWallMs": 171,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -4931,8 +5070,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 476,
-        "wallMs": 494,
+        "latencyMs": 465,
+        "wallMs": 483,
         "inputTokens": 1767,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -5097,8 +5236,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1090,
-      "endToEndAuditMs": 983,
+      "flowWallMs": 982,
+      "endToEndAuditMs": 895,
       "detection": {
         "expectedId": "ambiguous-links",
         "baselineHits": [],
@@ -5144,7 +5283,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 61,
+        "durationMs": 52,
         "passesCount": 21,
         "incompleteCount": 0,
         "violations": [
@@ -5163,13 +5302,13 @@
             ]
           }
         ],
-        "wallMs": 247,
+        "wallMs": 223,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:51.680Z",
-        "durationMs": 78,
+        "timestamp": "2027-01-01T17:17:57.471Z",
+        "durationMs": 61,
         "passesCount": 22,
         "incompleteCount": 0,
         "violations": [
@@ -5191,6 +5330,8 @@
         "features": {
           "hasForms": true,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -5225,6 +5366,12 @@
               "label": "Runtime JS errors",
               "passed": true,
               "detail": "0 runtime errors"
+            },
+            {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
             },
             {
               "id": "form-controls",
@@ -5264,10 +5411,10 @@
             "announcement": "textbox (unlabeled!)"
           }
         ],
-        "harnessWallMs": 256,
+        "harnessWallMs": 216,
         "screenshotBytes": 11855,
         "screenshotSha256": "310ad0312ef8d9a711ca77f017821b80a48eb6834c9cb80396ff7742aefd937e",
-        "screenshotWallMs": 187,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -5277,9 +5424,9 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 470,
-        "wallMs": 486,
-        "inputTokens": 2041,
+        "latencyMs": 458,
+        "wallMs": 471,
+        "inputTokens": 1910,
         "outputTokens": 0,
         "mode": "multimodal",
         "cacheHit": false,
@@ -5290,7 +5437,7 @@
             "label": "Non-color status indicators",
             "category": "color",
             "type": "noul",
-            "probability": 0.9826775300152772,
+            "probability": 0.9835341067271174,
             "score": null,
             "passed": true,
             "severity": "critical",
@@ -5303,11 +5450,11 @@
             "label": "Non-color form error identification",
             "category": "color",
             "type": "noul",
-            "probability": 0.6972104294658072,
+            "probability": 0.7303285582527174,
             "score": null,
             "passed": true,
             "severity": "critical",
-            "reason": "Passed (70% compliant, 70% confidence)",
+            "reason": "Passed (73% compliant, 73% confidence)",
             "evidence": null
           },
           {
@@ -5316,11 +5463,11 @@
             "label": "Legible secondary text contrast",
             "category": "color",
             "type": "noul",
-            "probability": 0.9851002429309572,
+            "probability": 0.9847358730655936,
             "score": null,
             "passed": true,
             "severity": "serious",
-            "reason": "Passed (99% compliant, 99% confidence)",
+            "reason": "Passed (98% compliant, 98% confidence)",
             "evidence": null
           },
           {
@@ -5329,11 +5476,11 @@
             "label": "Named icon-only controls",
             "category": "icons",
             "type": "noul",
-            "probability": 0.9844693893550369,
+            "probability": 0.987240103763281,
             "score": null,
             "passed": true,
             "severity": "critical",
-            "reason": "Passed (98% compliant, 98% confidence)",
+            "reason": "Passed (99% compliant, 99% confidence)",
             "evidence": null
           },
           {
@@ -5342,7 +5489,7 @@
             "label": "Native interactive element roles",
             "category": "icons",
             "type": "noul",
-            "probability": 0.9841126451950768,
+            "probability": 0.9825609505551535,
             "score": null,
             "passed": true,
             "severity": "serious",
@@ -5355,7 +5502,7 @@
             "label": "Logical reading and tab order",
             "category": "focus",
             "type": "noul",
-            "probability": 0.9866623310583104,
+            "probability": 0.9868351156209949,
             "score": null,
             "passed": true,
             "severity": "serious",
@@ -5368,8 +5515,8 @@
             "label": "Visual hierarchy clarity",
             "category": "hierarchy",
             "type": "score",
-            "probability": 0.782933767258701,
-            "score": 2.35,
+            "probability": 0.7958834044254273,
+            "score": 2.39,
             "passed": true,
             "severity": "moderate",
             "reason": "Score 2.4/3 — Clear, readable structure suited to the page's content.",
@@ -5381,8 +5528,8 @@
             "label": "Heading structure and clarity",
             "category": "hierarchy",
             "type": "score",
-            "probability": 0.8631276099518956,
-            "score": 2.59,
+            "probability": 0.8653023457053844,
+            "score": 2.6,
             "passed": true,
             "severity": "serious",
             "reason": "Score 2.6/3 — Well-nested, descriptive heading hierarchy for rapid navigation.",
@@ -5394,8 +5541,8 @@
             "label": "Primary action affordance",
             "category": "hierarchy",
             "type": "score",
-            "probability": 0.8976233707042075,
-            "score": 2.69,
+            "probability": 0.9007940709349822,
+            "score": 2.7,
             "passed": true,
             "severity": "serious",
             "reason": "Score 2.7/3 — All controls have strong, unmistakable visual and target affordance.",
@@ -5407,11 +5554,11 @@
             "label": "Landmark region coherence",
             "category": "hierarchy",
             "type": "score",
-            "probability": 0.7455616306955729,
-            "score": 2.24,
+            "probability": 0.7569363687181662,
+            "score": 2.27,
             "passed": true,
             "severity": "moderate",
-            "reason": "Score 2.2/3 — Primary content is properly wrapped in <main> (sufficient for simple pages).",
+            "reason": "Score 2.3/3 — Primary content is properly wrapped in <main> (sufficient for simple pages).",
             "evidence": null
           },
           {
@@ -5420,24 +5567,11 @@
             "label": "Cognitive load simplicity",
             "category": "cognitive",
             "type": "score",
-            "probability": 0.8354993268763794,
-            "score": 2.51,
+            "probability": 0.8150324866087401,
+            "score": 2.45,
             "passed": true,
             "severity": "moderate",
-            "reason": "Score 2.5/3 — Calm, concise, and immediately actionable experience.",
-            "evidence": null
-          },
-          {
-            "id": "cognitive_error_recovery",
-            "wcagCriterion": "3.3.3",
-            "label": "Error recovery guidance",
-            "category": "cognitive",
-            "type": "score",
-            "probability": 0.31261709657112574,
-            "score": 0.94,
-            "passed": false,
-            "severity": "serious",
-            "reason": "Score 0.9/3 — No format hints or unhelpful error feedback.",
+            "reason": "Score 2.5/3 — Manageable flow with minor simplification opportunities.",
             "evidence": null
           },
           {
@@ -5446,11 +5580,11 @@
             "label": "Form and control label clarity",
             "category": "cognitive",
             "type": "score",
-            "probability": 0.3262433826193255,
-            "score": 0.98,
+            "probability": 0.30802173754124096,
+            "score": 0.92,
             "passed": false,
             "severity": "serious",
-            "reason": "Score 1.0/3 — Missing or cryptic labels requiring guesswork.",
+            "reason": "Score 0.9/3 — Missing or cryptic labels requiring guesswork.",
             "evidence": null
           }
         ],
@@ -5460,17 +5594,15 @@
         "actionableFailingGateIds": [
           "cognitive_label_comprehension"
         ],
-        "advisoryGateIds": [
-          "cognitive_error_recovery"
-        ],
+        "advisoryGateIds": [],
         "reconciledGateCount": 0,
-        "overallScore": 80,
-        "skippedGateCount": 15,
+        "overallScore": 84,
+        "skippedGateCount": 16,
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1025,
-      "endToEndAuditMs": 929,
+      "flowWallMs": 977,
+      "endToEndAuditMs": 856,
       "detection": {
         "expectedId": "unlabeled-text-input",
         "baselineHits": [
@@ -5514,17 +5646,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 64,
+        "durationMs": 53,
         "passesCount": 22,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 259,
+        "wallMs": 226,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:52.984Z",
-        "durationMs": 73,
+        "timestamp": "2027-01-01T17:17:58.677Z",
+        "durationMs": 61,
         "passesCount": 23,
         "incompleteCount": 0,
         "violations": [],
@@ -5535,6 +5667,8 @@
         "features": {
           "hasForms": true,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -5569,6 +5703,12 @@
               "label": "Runtime JS errors",
               "passed": true,
               "detail": "0 runtime errors"
+            },
+            {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
             },
             {
               "id": "form-controls",
@@ -5608,10 +5748,10 @@
             "announcement": "textbox (unlabeled!)"
           }
         ],
-        "harnessWallMs": 264,
+        "harnessWallMs": 212,
         "screenshotBytes": 12947,
         "screenshotSha256": "0a5d2e7070f40b6308f7db054200f8e98d368bc9c85b4b8fdb68ca0d8a3c759e",
-        "screenshotWallMs": 187,
+        "screenshotWallMs": 168,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -5621,9 +5761,9 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 452,
-        "wallMs": 470,
-        "inputTokens": 2043,
+        "latencyMs": 509,
+        "wallMs": 521,
+        "inputTokens": 1912,
         "outputTokens": 0,
         "mode": "multimodal",
         "cacheHit": false,
@@ -5634,7 +5774,7 @@
             "label": "Non-color status indicators",
             "category": "color",
             "type": "noul",
-            "probability": 0.9813838028917864,
+            "probability": 0.9807022397973053,
             "score": null,
             "passed": true,
             "severity": "critical",
@@ -5647,11 +5787,11 @@
             "label": "Non-color form error identification",
             "category": "color",
             "type": "noul",
-            "probability": 0.7080596082746888,
+            "probability": 0.7240840717400127,
             "score": null,
             "passed": true,
             "severity": "critical",
-            "reason": "Passed (71% compliant, 71% confidence)",
+            "reason": "Passed (72% compliant, 72% confidence)",
             "evidence": null
           },
           {
@@ -5660,11 +5800,11 @@
             "label": "Legible secondary text contrast",
             "category": "color",
             "type": "noul",
-            "probability": 0.5457396849529181,
+            "probability": 0.5773738956656084,
             "score": null,
             "passed": true,
             "severity": "serious",
-            "reason": "Passed (55% compliant, 55% confidence)",
+            "reason": "Passed (58% compliant, 58% confidence)",
             "evidence": null
           },
           {
@@ -5673,7 +5813,7 @@
             "label": "Named icon-only controls",
             "category": "icons",
             "type": "noul",
-            "probability": 0.991004628437921,
+            "probability": 0.9907732781609835,
             "score": null,
             "passed": true,
             "severity": "critical",
@@ -5686,11 +5826,11 @@
             "label": "Native interactive element roles",
             "category": "icons",
             "type": "noul",
-            "probability": 0.986908209160364,
+            "probability": 0.9848082972675847,
             "score": null,
             "passed": true,
             "severity": "serious",
-            "reason": "Passed (99% compliant, 99% confidence)",
+            "reason": "Passed (98% compliant, 98% confidence)",
             "evidence": null
           },
           {
@@ -5699,7 +5839,7 @@
             "label": "Logical reading and tab order",
             "category": "focus",
             "type": "noul",
-            "probability": 0.9914372290946846,
+            "probability": 0.9918482862487962,
             "score": null,
             "passed": true,
             "severity": "serious",
@@ -5712,8 +5852,8 @@
             "label": "Visual hierarchy clarity",
             "category": "hierarchy",
             "type": "score",
-            "probability": 0.8277951356039296,
-            "score": 2.48,
+            "probability": 0.8308729647629279,
+            "score": 2.49,
             "passed": true,
             "severity": "moderate",
             "reason": "Score 2.5/3 — Clear, readable structure suited to the page's content.",
@@ -5725,8 +5865,8 @@
             "label": "Heading structure and clarity",
             "category": "hierarchy",
             "type": "score",
-            "probability": 0.8771183844948424,
-            "score": 2.63,
+            "probability": 0.8790246939029638,
+            "score": 2.64,
             "passed": true,
             "severity": "serious",
             "reason": "Score 2.6/3 — Well-nested, descriptive heading hierarchy for rapid navigation.",
@@ -5738,7 +5878,7 @@
             "label": "Primary action affordance",
             "category": "hierarchy",
             "type": "score",
-            "probability": 0.9139993420484718,
+            "probability": 0.9123238267061479,
             "score": 2.74,
             "passed": true,
             "severity": "serious",
@@ -5751,8 +5891,8 @@
             "label": "Landmark region coherence",
             "category": "hierarchy",
             "type": "score",
-            "probability": 0.751662753593297,
-            "score": 2.25,
+            "probability": 0.757742891079887,
+            "score": 2.27,
             "passed": true,
             "severity": "moderate",
             "reason": "Score 2.3/3 — Primary content is properly wrapped in <main> (sufficient for simple pages).",
@@ -5764,24 +5904,11 @@
             "label": "Cognitive load simplicity",
             "category": "cognitive",
             "type": "score",
-            "probability": 0.9202620573992039,
+            "probability": 0.9210571455385045,
             "score": 2.76,
             "passed": true,
             "severity": "moderate",
             "reason": "Score 2.8/3 — Calm, concise, and immediately actionable experience.",
-            "evidence": null
-          },
-          {
-            "id": "cognitive_error_recovery",
-            "wcagCriterion": "3.3.3",
-            "label": "Error recovery guidance",
-            "category": "cognitive",
-            "type": "score",
-            "probability": 0.1577458480292585,
-            "score": 0.47,
-            "passed": false,
-            "severity": "serious",
-            "reason": "Score 0.5/3 — No format hints or unhelpful error feedback.",
             "evidence": null
           },
           {
@@ -5790,8 +5917,8 @@
             "label": "Form and control label clarity",
             "category": "cognitive",
             "type": "score",
-            "probability": 0.44082777214331975,
-            "score": 1.32,
+            "probability": 0.43802536564877464,
+            "score": 1.31,
             "passed": false,
             "severity": "serious",
             "reason": "Score 1.3/3 — Several inputs rely solely on placeholders or ambiguous wording.",
@@ -5804,17 +5931,15 @@
         "actionableFailingGateIds": [
           "cognitive_label_comprehension"
         ],
-        "advisoryGateIds": [
-          "cognitive_error_recovery"
-        ],
+        "advisoryGateIds": [],
         "reconciledGateCount": 0,
-        "overallScore": 78,
-        "skippedGateCount": 15,
+        "overallScore": 83,
+        "skippedGateCount": 16,
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1024,
-      "endToEndAuditMs": 921,
+      "flowWallMs": 1038,
+      "endToEndAuditMs": 901,
       "detection": {
         "expectedId": "placeholder-only-input",
         "baselineHits": [],
@@ -5858,7 +5983,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 68,
+        "durationMs": 49,
         "passesCount": 11,
         "incompleteCount": 0,
         "violations": [
@@ -5891,13 +6016,13 @@
             ]
           }
         ],
-        "wallMs": 270,
+        "wallMs": 219,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:54.245Z",
-        "durationMs": 66,
+        "timestamp": "2027-01-01T17:17:59.934Z",
+        "durationMs": 59,
         "passesCount": 12,
         "incompleteCount": 0,
         "violations": [
@@ -5929,6 +6054,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -5965,6 +6092,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -5992,10 +6125,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 242,
+        "harnessWallMs": 223,
         "screenshotBytes": 19027,
         "screenshotSha256": "604ecbc30d1daae4028989d41b52646c3c50ae4f989f55b5ac560542301fe89c",
-        "screenshotWallMs": 170,
+        "screenshotWallMs": 168,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -6005,8 +6138,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 430,
-        "wallMs": 446,
+        "latencyMs": 427,
+        "wallMs": 440,
         "inputTokens": 1462,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -6130,8 +6263,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 956,
-      "endToEndAuditMs": 858,
+      "flowWallMs": 919,
+      "endToEndAuditMs": 831,
       "detection": {
         "expectedId": "missing-landmarks",
         "baselineHits": [
@@ -6176,7 +6309,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 60,
+        "durationMs": 47,
         "passesCount": 15,
         "incompleteCount": 0,
         "violations": [
@@ -6195,13 +6328,13 @@
             ]
           }
         ],
-        "wallMs": 262,
+        "wallMs": 221,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:55.483Z",
-        "durationMs": 72,
+        "timestamp": "2027-01-01T17:18:01.076Z",
+        "durationMs": 59,
         "passesCount": 16,
         "incompleteCount": 0,
         "violations": [
@@ -6223,6 +6356,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -6259,6 +6394,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -6286,10 +6427,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 252,
+        "harnessWallMs": 216,
         "screenshotBytes": 20646,
         "screenshotSha256": "95c55100ac9f10b25ebed4d550334cafc3f1244f84b5b1b1064d63be5fcef0c9",
-        "screenshotWallMs": 189,
+        "screenshotWallMs": 170,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -6299,8 +6440,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 327,
-        "wallMs": 347,
+        "latencyMs": 485,
+        "wallMs": 501,
         "inputTokens": 1463,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -6424,8 +6565,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 893,
-      "endToEndAuditMs": 788,
+      "flowWallMs": 1047,
+      "endToEndAuditMs": 887,
       "detection": {
         "expectedId": "heading-skip",
         "baselineHits": [
@@ -6469,7 +6610,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 62,
+        "durationMs": 47,
         "passesCount": 16,
         "incompleteCount": 0,
         "violations": [
@@ -6488,13 +6629,13 @@
             ]
           }
         ],
-        "wallMs": 293,
+        "wallMs": 217,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:56.683Z",
-        "durationMs": 70,
+        "timestamp": "2027-01-01T17:18:02.335Z",
+        "durationMs": 60,
         "passesCount": 17,
         "incompleteCount": 0,
         "violations": [
@@ -6516,6 +6657,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -6552,6 +6695,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -6579,7 +6728,7 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 272,
+        "harnessWallMs": 220,
         "screenshotBytes": 13768,
         "screenshotSha256": "920b2d38ced859d1e098eb8a5cc457eff9a7aa629f3123f205e61378dc9e0f77",
         "screenshotWallMs": 167,
@@ -6592,8 +6741,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 445,
-        "wallMs": 458,
+        "latencyMs": 402,
+        "wallMs": 415,
         "inputTokens": 1446,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -6717,8 +6866,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1021,
-      "endToEndAuditMs": 897,
+      "flowWallMs": 911,
+      "endToEndAuditMs": 802,
       "detection": {
         "expectedId": "low-contrast-notice",
         "baselineHits": [
@@ -6745,17 +6894,17 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 90,
+        "durationMs": 54,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 299,
+        "wallMs": 222,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:58.058Z",
-        "durationMs": 90,
+        "timestamp": "2027-01-01T17:18:03.495Z",
+        "durationMs": 70,
         "passesCount": 20,
         "incompleteCount": 0,
         "violations": [],
@@ -6766,6 +6915,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -6802,6 +6953,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -6829,10 +6986,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 294,
+        "harnessWallMs": 234,
         "screenshotBytes": 17923,
         "screenshotSha256": "be1c4f62d80f7cc02cc119c5ca24bd33d78dff2f18fa733effc3f3a79cf0fdd3",
-        "screenshotWallMs": 191,
+        "screenshotWallMs": 167,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -6842,8 +6999,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 444,
-        "wallMs": 461,
+        "latencyMs": 471,
+        "wallMs": 484,
         "inputTokens": 1450,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -6963,8 +7120,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1067,
-      "endToEndAuditMs": 946,
+      "flowWallMs": 1049,
+      "endToEndAuditMs": 885,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -6985,17 +7142,17 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 84,
+        "durationMs": 61,
         "passesCount": 29,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 321,
+        "wallMs": 241,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:43:59.423Z",
-        "durationMs": 108,
+        "timestamp": "2027-01-01T17:18:04.789Z",
+        "durationMs": 82,
         "passesCount": 30,
         "incompleteCount": 0,
         "violations": [],
@@ -7006,6 +7163,8 @@
         "features": {
           "hasForms": true,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": true,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -7042,6 +7201,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -7069,10 +7234,10 @@
         },
         "focusNodesCount": 3,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 295,
+        "harnessWallMs": 246,
         "screenshotBytes": 21644,
         "screenshotSha256": "008d3d4c3b76061384c6f990d1a51fadc96e2c09bf7213da71aa58bd112a97d9",
-        "screenshotWallMs": 220,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -7082,8 +7247,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 459,
-        "wallMs": 478,
+        "latencyMs": 440,
+        "wallMs": 453,
         "inputTokens": 2057,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -7270,8 +7435,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1092,
-      "endToEndAuditMs": 993,
+      "flowWallMs": 955,
+      "endToEndAuditMs": 868,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -7292,17 +7457,17 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 73,
+        "durationMs": 48,
         "passesCount": 25,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 303,
+        "wallMs": 221,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:44:00.820Z",
-        "durationMs": 83,
+        "timestamp": "2027-01-01T17:18:05.940Z",
+        "durationMs": 66,
         "passesCount": 26,
         "incompleteCount": 0,
         "violations": [],
@@ -7324,6 +7489,8 @@
         "features": {
           "hasForms": false,
           "hasModals": true,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -7360,6 +7527,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -7387,10 +7560,10 @@
         },
         "focusNodesCount": 1,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 288,
+        "harnessWallMs": 221,
         "screenshotBytes": 12498,
         "screenshotSha256": "68c172888e3f18c26ae062a30206107413b67d3e1aa1226df643368a3b0d75fd",
-        "screenshotWallMs": 191,
+        "screenshotWallMs": 166,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -7400,8 +7573,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 427,
-        "wallMs": 440,
+        "latencyMs": 356,
+        "wallMs": 369,
         "inputTokens": 2073,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -7599,8 +7772,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1029,
-      "endToEndAuditMs": 919,
+      "flowWallMs": 900,
+      "endToEndAuditMs": 756,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -7621,17 +7794,17 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 69,
+        "durationMs": 61,
         "passesCount": 23,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 260,
+        "wallMs": 255,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:44:02.060Z",
-        "durationMs": 68,
+        "timestamp": "2027-01-01T17:18:07.117Z",
+        "durationMs": 70,
         "passesCount": 24,
         "incompleteCount": 0,
         "violations": [],
@@ -7642,6 +7815,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": true,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -7678,6 +7853,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -7705,10 +7886,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 234,
+        "harnessWallMs": 248,
         "screenshotBytes": 23984,
         "screenshotSha256": "ffed293050d6617496cfc1fe78b0eae84b655188b6ed71288959e78999abad97",
-        "screenshotWallMs": 170,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -7718,8 +7899,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 444,
-        "wallMs": 456,
+        "latencyMs": 284,
+        "wallMs": 298,
         "inputTokens": 1791,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -7878,8 +8059,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 968,
-      "endToEndAuditMs": 860,
+      "flowWallMs": 886,
+      "endToEndAuditMs": 715,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -7900,17 +8081,17 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 58,
+        "durationMs": 56,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 234,
+        "wallMs": 230,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T16:44:03.228Z",
-        "durationMs": 67,
+        "timestamp": "2027-01-01T17:18:08.220Z",
+        "durationMs": 69,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -7921,6 +8102,8 @@
         "features": {
           "hasForms": false,
           "hasModals": false,
+          "hasElementFocusTrap": false,
+          "hasConstrainedInputsOrErrors": false,
           "hasImages": false,
           "hasLinks": false,
           "hasDeadlines": false,
@@ -7957,6 +8140,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -7984,10 +8173,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 219,
+        "harnessWallMs": 231,
         "screenshotBytes": 27188,
         "screenshotSha256": "b0bfe5a84df19cc933f5b01fb81672180073f264f233c5f4cefb2de354abacef",
-        "screenshotWallMs": 170,
+        "screenshotWallMs": 171,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -7997,8 +8186,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 485,
-        "wallMs": 500,
+        "latencyMs": 426,
+        "wallMs": 440,
         "inputTokens": 1467,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -8118,8 +8307,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1011,
-      "endToEndAuditMs": 889,
+      "flowWallMs": 1124,
+      "endToEndAuditMs": 842,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -8143,24 +8332,24 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 9223,
+          "wallMs": 8820,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChcxTmMzYTk2NEZaMjFqdU1QZ2VmQjRRMBIXMU5jM2E5NjRGWjIxanVNUGdlZkI0UTA",
+          "interactionId": "v1_ChcwZDgzYS1xakd2YW42OTRQdHRIaDZRURIXMGQ4M2EtcWpHdmFuNjk0UHR0SGg2UVE",
           "previousInteractionId": null,
-          "latencyMs": 9196,
-          "outputTokens": 1144,
-          "summary": "Updated the reschedule rules dialog so keyboard users can close it with the Escape key and navigate its buttons smoothly.",
+          "latencyMs": 8792,
+          "outputTokens": 1151,
+          "summary": "Enabled Escape key dismissal and keyboard focus wrapping for the reschedule rules dialog so keyboard users can navigate and close it easily.",
           "needsHumanReviewCount": 0,
-          "patchedHtmlLength": 3220,
+          "patchedHtmlLength": 3182,
           "error": null,
           "deterministicAfter": {
             "violationCount": 0,
             "focusTrapCount": 0,
             "passesCount": 31,
             "remainingIssues": [],
-            "harnessWallMs": 221,
+            "harnessWallMs": 225,
             "screenshotBytes": 24297,
             "screenshotError": null,
             "pageErrors": []
@@ -8169,8 +8358,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 484,
-            "wallMs": 497,
+            "latencyMs": 415,
+            "wallMs": 431,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 94,
@@ -8210,6 +8399,12 @@
               "label": "Runtime JS errors",
               "passed": true,
               "detail": "0 runtime errors"
+            },
+            {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
             },
             {
               "id": "form-controls",
@@ -8258,6 +8453,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -8294,7 +8495,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 10.2,
+      "repairLatencySec": 9.74,
       "failureReason": null
     },
     {
@@ -8308,17 +8509,17 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 7583,
+          "wallMs": 8214,
           "status": "needs_repair",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChczdGMzYTRfVEg4dTM2OTRQbE0tTnNBcxIXM3RjM2E0X1RIOHUzNjk0UGxNLU5zQXM",
+          "interactionId": "v1_ChcyOTgzYV9EYkNzUE40dDRQamQ2RWtRZxIXMjk4M2FfRGJDc1BONHQ0UGpkNkVrUWc",
           "previousInteractionId": null,
-          "latencyMs": 7571,
-          "outputTokens": 783,
+          "latencyMs": 8202,
+          "outputTokens": 848,
           "summary": "Replaced the clickable plan card container with a native button so keyboard and screen reader users can reach and activate it.",
           "needsHumanReviewCount": 0,
-          "patchedHtmlLength": 1891,
+          "patchedHtmlLength": 1926,
           "error": null,
           "deterministicAfter": {
             "violationCount": 1,
@@ -8327,8 +8528,8 @@
             "remainingIssues": [
               "non-semantic-clickable (1 node)"
             ],
-            "harnessWallMs": 227,
-            "screenshotBytes": 14949,
+            "harnessWallMs": 222,
+            "screenshotBytes": 14942,
             "screenshotError": null,
             "pageErrors": []
           },
@@ -8337,25 +8538,25 @@
         {
           "turn": 2,
           "httpStatus": 200,
-          "wallMs": 8007,
+          "wallMs": 8810,
           "status": "verified",
           "model": "gemini-helium",
           "fallbackTier": null,
-          "interactionId": "v1_ChczdGMzYTRfVEg4dTM2OTRQbE0tTnNBcxIXNTljM2E4M2FBODN4ejdzUHBzTG1nQXc",
-          "previousInteractionId": "v1_ChczdGMzYTRfVEg4dTM2OTRQbE0tTnNBcxIXM3RjM2E0X1RIOHUzNjk0UGxNLU5zQXM",
-          "latencyMs": 7995,
-          "outputTokens": 773,
-          "summary": "Removed the nested span inside the plan card button so the entire control is recognized as a single native button.",
+          "interactionId": "v1_ChcyOTgzYV9EYkNzUE40dDRQamQ2RWtRZxIXNU44M2E3dXpGNm1EanVNUG85clI0UTA",
+          "previousInteractionId": "v1_ChcyOTgzYV9EYkNzUE40dDRQamQ2RWtRZxIXMjk4M2FfRGJDc1BONHQ0UGpkNkVrUWc",
+          "latencyMs": 8799,
+          "outputTokens": 809,
+          "summary": "Removed the inner text wrapper inside the plan button so no nested element is flagged as a separate clickable container.",
           "needsHumanReviewCount": 0,
-          "patchedHtmlLength": 1841,
+          "patchedHtmlLength": 1859,
           "error": null,
           "deterministicAfter": {
             "violationCount": 0,
             "focusTrapCount": 0,
             "passesCount": 20,
             "remainingIssues": [],
-            "harnessWallMs": 223,
-            "screenshotBytes": 14949,
+            "harnessWallMs": 232,
+            "screenshotBytes": 14845,
             "screenshotError": null,
             "pageErrors": []
           },
@@ -8363,8 +8564,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 421,
-            "wallMs": 433,
+            "latencyMs": 401,
+            "wallMs": 413,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 89,
@@ -8404,6 +8605,12 @@
               "label": "Runtime JS errors",
               "passed": true,
               "detail": "0 runtime errors"
+            },
+            {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
             },
             {
               "id": "form-controls",
@@ -8452,6 +8659,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -8488,7 +8701,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 16.98,
+      "repairLatencySec": 18.41,
       "failureReason": null
     },
     {
@@ -8502,25 +8715,25 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 7666,
+          "wallMs": 7385,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_Chc3OWMzYTdTdEg5N2c2OTRQcFlMbndBMBIXNzljM2E3U3RIOTdnNjk0UHBZTG53QTA",
+          "interactionId": "v1_Chc3ZDgzYTR6YUlzN2Y2OTRQdF9TbGtBRRIXN2Q4M2E0emFJczdmNjk0UHRfU2xrQUU",
           "previousInteractionId": null,
-          "latencyMs": 7653,
-          "outputTokens": 1117,
-          "summary": "Added visible text status labels next to each colored status dot so service availability is clear without relying on color alone.",
-          "needsHumanReviewCount": 3,
-          "patchedHtmlLength": 2296,
+          "latencyMs": 7375,
+          "outputTokens": 992,
+          "summary": "Added text status labels next to the colored status dots so service availability is clear without relying on color alone.",
+          "needsHumanReviewCount": 1,
+          "patchedHtmlLength": 2164,
           "error": null,
           "deterministicAfter": {
             "violationCount": 0,
             "focusTrapCount": 0,
             "passesCount": 19,
             "remainingIssues": [],
-            "harnessWallMs": 214,
-            "screenshotBytes": 16148,
+            "harnessWallMs": 227,
+            "screenshotBytes": 16090,
             "screenshotError": null,
             "pageErrors": []
           },
@@ -8528,11 +8741,11 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 366,
-            "wallMs": 377,
+            "latencyMs": 498,
+            "wallMs": 508,
             "failingGateCount": 0,
             "remainingGateIds": [],
-            "overallScore": 90,
+            "overallScore": 89,
             "error": null
           }
         }
@@ -8544,7 +8757,7 @@
         "configured": true,
         "model": "gemini-decision-2",
         "failingGateIds": [],
-        "overallScore": 90,
+        "overallScore": 89,
         "error": null
       },
       "functionalRegressionCheck": {
@@ -8569,6 +8782,12 @@
               "label": "Runtime JS errors",
               "passed": true,
               "detail": "0 runtime errors"
+            },
+            {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
             },
             {
               "id": "form-controls",
@@ -8617,6 +8836,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -8653,7 +8878,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 8.51,
+      "repairLatencySec": 8.38,
       "failureReason": null
     },
     {
@@ -8667,15 +8892,15 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 15581,
+          "wallMs": 12641,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChctTmMzYTlYV0E1alVxZmtQNGNUeTZBZxIXLU5jM2E5WFdBNWpVcWZrUDRjVHk2QWc",
+          "interactionId": "v1_Chc5ZDgzYThtdU9vTGE0LUVQeklYQTRRNBIXOWQ4M2E4bXVPb0xhNC1FUHpJWEE0UTQ",
           "previousInteractionId": null,
-          "latencyMs": 15570,
-          "outputTokens": 2635,
-          "summary": "Replaced the chart image's filename-based description with a clear summary of the monthly visit numbers.",
+          "latencyMs": 12631,
+          "outputTokens": 2680,
+          "summary": "Replaced the chart image's filename description with a clear summary of the monthly library visit numbers.",
           "needsHumanReviewCount": 1,
           "patchedHtmlLength": 4094,
           "error": null,
@@ -8684,7 +8909,7 @@
             "focusTrapCount": 0,
             "passesCount": 19,
             "remainingIssues": [],
-            "harnessWallMs": 231,
+            "harnessWallMs": 225,
             "screenshotBytes": 18306,
             "screenshotError": null,
             "pageErrors": []
@@ -8693,8 +8918,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 391,
-            "wallMs": 405,
+            "latencyMs": 323,
+            "wallMs": 335,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 94,
@@ -8736,6 +8961,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -8782,6 +9013,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -8818,7 +9055,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 16.48,
+      "repairLatencySec": 13.46,
       "failureReason": null
     },
     {
@@ -8832,15 +9069,15 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 8002,
+          "wallMs": 6288,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChdDTmczYTdTaUhvTGE0LUVQeklYQTRRNBIXQ05nM2E3U2lIb0xhNC1FUHpJWEE0UTQ",
+          "interactionId": "v1_ChdBLUEzYV9qNkdZck5tTk1QMUtiWHNBRRIXQS1BM2FfajZHWXJObU5NUDFLYlhzQUU",
           "previousInteractionId": null,
-          "latencyMs": 7988,
-          "outputTokens": 894,
-          "summary": "Replaced vague link text with descriptive labels so each link clearly indicates its destination.",
+          "latencyMs": 6276,
+          "outputTokens": 914,
+          "summary": "Replaced vague link text with descriptive labels so each link clearly states its destination.",
           "needsHumanReviewCount": 3,
           "patchedHtmlLength": 1836,
           "error": null,
@@ -8849,7 +9086,7 @@
             "focusTrapCount": 0,
             "passesCount": 20,
             "remainingIssues": [],
-            "harnessWallMs": 234,
+            "harnessWallMs": 236,
             "screenshotBytes": 23873,
             "screenshotError": null,
             "pageErrors": []
@@ -8858,8 +9095,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 520,
-            "wallMs": 532,
+            "latencyMs": 397,
+            "wallMs": 409,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 95,
@@ -8899,6 +9136,12 @@
               "label": "Runtime JS errors",
               "passed": true,
               "detail": "0 runtime errors"
+            },
+            {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
             },
             {
               "id": "form-controls",
@@ -8947,6 +9190,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -8983,7 +9232,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 9.03,
+      "repairLatencySec": 7.19,
       "failureReason": null
     },
     {
@@ -8997,15 +9246,15 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 7982,
+          "wallMs": 7192,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChdFZGczYV9INUlwalVxZmtQdTd5NG9RdxIXRWRnM2FfSDVJcGpVcWZrUHU3eTRvUXc",
+          "interactionId": "v1_ChdDdUEzYTk3bkpNaUQ2OTRQdWRxYWtRYxIXQ3VBM2E5N25KTWlENjk0UHVkcWFrUWM",
           "previousInteractionId": null,
-          "latencyMs": 7970,
-          "outputTokens": 695,
-          "summary": "Fixed the page heading hierarchy so section headings follow the main page title in logical order.",
+          "latencyMs": 7180,
+          "outputTokens": 686,
+          "summary": "Updated the section headings so they follow a logical order beneath the main page title.",
           "needsHumanReviewCount": 0,
           "patchedHtmlLength": 1628,
           "error": null,
@@ -9014,7 +9263,7 @@
             "focusTrapCount": 0,
             "passesCount": 16,
             "remainingIssues": [],
-            "harnessWallMs": 219,
+            "harnessWallMs": 210,
             "screenshotBytes": 20725,
             "screenshotError": null,
             "pageErrors": []
@@ -9023,8 +9272,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 410,
-            "wallMs": 423,
+            "latencyMs": 416,
+            "wallMs": 429,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 94,
@@ -9064,6 +9313,12 @@
               "label": "Runtime JS errors",
               "passed": true,
               "detail": "0 runtime errors"
+            },
+            {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
             },
             {
               "id": "form-controls",
@@ -9112,6 +9367,12 @@
               "detail": "0 runtime errors"
             },
             {
+              "id": "keyboard-tab-navigation",
+              "label": "Non-modal Tab navigation",
+              "passed": true,
+              "detail": "Tab & Shift+Tab unblocked across controls"
+            },
+            {
               "id": "form-controls",
               "label": "Form controls",
               "passed": true,
@@ -9148,7 +9409,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 8.89,
+      "repairLatencySec": 8.09,
       "failureReason": null
     }
   ]

@@ -74,6 +74,7 @@ export interface FocusTrapFinding {
   isTrueKeyboardTrap?: boolean;
   hasKeyboardExitControl?: boolean;
   keyboardExitControl?: string;
+  trapKind?: "modal" | "element";
 }
 
 export interface DocumentFeatureFlags {
@@ -92,6 +93,8 @@ export interface DocumentFeatureFlags {
   hasHeadingPlaceholder?: boolean;
   hasLinkPlaceholder?: boolean;
   hasButtonPlaceholder?: boolean;
+  hasElementFocusTrap?: boolean;
+  hasConstrainedInputsOrErrors?: boolean;
 }
 
 export interface DeterministicEvidenceSummary {
@@ -139,6 +142,7 @@ export interface FocusStepPayload {
   keyboardExitControl?: string;
   trapReason?: string;
   eventNotice?: string;
+  nextAnnouncement?: string;
 }
 
 export interface ModalVerificationCheck {

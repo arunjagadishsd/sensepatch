@@ -462,8 +462,18 @@ export function getApplicableGates(
 ): readonly WcagGateDefinition[] {
   if (!features) return WCAG_GATES;
   return WCAG_GATES.filter((gate) => {
-    const req = gate.requiresFeature ?? GATE_FEATURE_REQUIREMENTS[gate.id];
-    if (req && !features[req]) return false;
+    if (gate.id === "focus_no_modal_trap") {
+      if (!features.hasModals && !features.hasElementFocusTrap) return false;
+    } else {
+      const req = gate.requiresFeature ?? GATE_FEATURE_REQUIREMENTS[gate.id];
+      if (req && !features[req]) return false;
+    }
+    if (
+      gate.id === "cognitive_error_recovery" &&
+      features.hasConstrainedInputsOrErrors === false
+    ) {
+      return false;
+    }
     if (
       (features.hasActionControls === false ||
         features.hasInteractiveControls === false) &&

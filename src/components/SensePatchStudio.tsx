@@ -435,6 +435,14 @@ function getPlainEnglishFocusTrap(trap: FocusTrapFinding): {
   title: string;
   explanation: string;
 } {
+  if (trap.trapKind === "element") {
+    return {
+      title: "Keyboard users get trapped on this control",
+      explanation:
+        "A keyboard handler blocks Tab or Shift+Tab on this element, so keyboard-only users cannot move past it to the rest of the page.",
+    };
+  }
+
   if (trap.isTrueKeyboardTrap) {
     return {
       title: "Keyboard users are trapped inside this popup",
@@ -698,6 +706,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     useState<boolean>(false);
   const [copiedTree, setCopiedTree] = useState<boolean>(false);
   const [selectedSelector, setSelectedSelector] = useState<string | null>(null);
+  const [customDiffTargetPath, setCustomDiffTargetPath] = useState<string>("");
 
   // Audit & compiler state
   const [auditResult, setAuditResult] =
@@ -756,6 +765,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const ttsAudioCacheRef = useRef<
     Map<string, { audioBase64: string; mimeType: string; model: string }>
   >(new Map());
+  const ttsPrefetchPromisesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const ttsPrefetchCountRef = useRef<number>(0);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsDebounceRef = useRef<number | null>(null);
   const telemetryContainerRef = useRef<HTMLDivElement | null>(null);
@@ -841,22 +852,26 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     return buildSandboxedSrcdoc(currentHtml, axeSource);
   }, [currentHtml, axeSource]);
 
+  const diffSlug = activePresetId === "custom" ? "custom" : activePresetId;
+  const diffDownloadFilename = `sensepatch-${diffSlug}.diff`;
+  const effectiveDiffTargetPath =
+    customDiffTargetPath.trim().replace(/^\/+/, "") ||
+    (activePresetId === "custom" ? "custom.html" : `${activePresetId}.html`);
+
   const diffHasChanges = originalHtml !== currentHtml;
 
   // Unified diff between originalHtml and currentHtml (skip calling diff during unchanged initial prerender)
   const unifiedDiff = useMemo(() => {
     if (!diffHasChanges) return "";
-    const label =
-      activePresetId === "custom" ? "custom.html" : `${activePresetId}.html`;
     return createTwoFilesPatch(
-      `a/${label}`,
-      `b/${label}`,
+      `a/${effectiveDiffTargetPath}`,
+      `b/${effectiveDiffTargetPath}`,
       originalHtml,
       currentHtml,
       "original",
       "patched"
     );
-  }, [activePresetId, diffHasChanges, originalHtml, currentHtml]);
+  }, [diffHasChanges, effectiveDiffTargetPath, originalHtml, currentHtml]);
 
   // Load /axe.min.js once on client mount (same-origin, zero CDN)
   useEffect(() => {
@@ -1090,6 +1105,59 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     }
   }, []);
 
+  // Silently prefetch upcoming screen-reader announcement into cache (max 3 per page)
+  const prefetchTtsAnnouncement = useCallback(
+    async (text: string) => {
+      const normalized = text.trim();
+      if (
+        !normalized ||
+        audioMutedRef.current ||
+        apiConfigured === false ||
+        ttsAudioCacheRef.current.has(normalized) ||
+        ttsPrefetchPromisesRef.current.has(normalized) ||
+        ttsPrefetchCountRef.current >= 3
+      ) {
+        return;
+      }
+      ttsPrefetchCountRef.current += 1;
+      const promise = (async () => {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 9500);
+        try {
+          const res = await fetch("/api/screen-reader-tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: normalized }),
+            signal: controller.signal,
+          });
+          if (!res.ok) return;
+          const data = (await res.json()) as ScreenReaderTtsResponse;
+          if (data.audioBase64 && data.mimeType) {
+            if (ttsAudioCacheRef.current.size >= 64) {
+              const firstKey = ttsAudioCacheRef.current.keys().next().value;
+              if (firstKey !== undefined) {
+                ttsAudioCacheRef.current.delete(firstKey);
+              }
+            }
+            ttsAudioCacheRef.current.set(normalized, {
+              audioBase64: data.audioBase64,
+              mimeType: data.mimeType,
+              model: data.model ?? "gemini-3.8-flash-lite-tts",
+            });
+          }
+        } catch {
+          // Silent prefetch failure — speakAnnouncement will handle live fetch/fallback.
+        } finally {
+          window.clearTimeout(timer);
+          ttsPrefetchPromisesRef.current.delete(normalized);
+        }
+      })();
+      ttsPrefetchPromisesRef.current.set(normalized, promise);
+      await promise;
+    },
+    [apiConfigured]
+  );
+
   // Speak a screen-reader announcement via /api/screen-reader-tts with instant Web Speech fallback
   const speakAnnouncement = useCallback(
     async (text: string) => {
@@ -1110,6 +1178,16 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         setTtsStatus("web-speech");
         speakWithWebSpeech(normalized);
         return;
+      }
+
+      if (!ttsAudioCacheRef.current.has(normalized)) {
+        const inflight = ttsPrefetchPromisesRef.current.get(normalized);
+        if (inflight) {
+          await inflight;
+          if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
+            return;
+          }
+        }
       }
 
       const cachedAudio = ttsAudioCacheRef.current.get(normalized);
@@ -1260,7 +1338,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             speakWithWebSpeech(normalized);
           }
         }
-      }, 220);
+      }, 80);
     },
     [apiConfigured, recordExecutionTrace]
   );
@@ -1358,7 +1436,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         if (step.node) {
           const flags: string[] = [];
           if (step.isTrapped && !step.eventNotice?.toLowerCase().includes("trapped")) {
-            flags.push("trapped inside popup");
+            flags.push(
+              step.inModal
+                ? "trapped inside popup"
+                : "keyboard focus trapped on this control"
+            );
           }
           if (step.node.isNameless) flags.push("unlabeled");
           if (step.node.isAmbiguousLink) flags.push("ambiguous link");
@@ -1368,8 +1450,12 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             }`
           );
         }
-        if (spokenParts.length > 0) {
-          void speakAnnouncement(spokenParts.join(" "));
+        const spokenText = spokenParts.join(" ");
+        if (spokenText) {
+          void speakAnnouncement(spokenText);
+        }
+        if (step.nextAnnouncement && step.nextAnnouncement !== spokenText) {
+          void prefetchTtsAnnouncement(step.nextAnnouncement);
         }
       } else if (data.type === "VOICE_COMMAND_RESULT" && data.payload) {
         const result = data.payload as VoiceCommandResultPayload;
@@ -1382,7 +1468,14 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [apiConfigured, postToIframe, runSemanticAudit, speakAnnouncement, visionLens]);
+  }, [
+    apiConfigured,
+    postToIframe,
+    prefetchTtsAnnouncement,
+    runSemanticAudit,
+    speakAnnouncement,
+    visionLens,
+  ]);
 
   // Apply vision filter whenever user switches lens; auto-start narration in Blind + Keyboard
   const handleSelectLens = (mode: VisionLensMode) => {
@@ -1402,6 +1495,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     const preset = getPresetById(presetId);
     if (!preset) return;
     resetWalkerState();
+    ttsPrefetchCountRef.current = 0;
+    setCustomDiffTargetPath("");
     setActivePresetId(presetId);
     setOriginalHtml(preset.html);
     setCurrentHtml(preset.html);
@@ -1418,6 +1513,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   };
 
   const handleResetPreset = () => {
+    ttsPrefetchCountRef.current = 0;
     if (activePresetId === "custom") {
       resetWalkerState({ resetLensToDefault: true });
       setCurrentHtml(originalHtml);
@@ -1439,6 +1535,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     const trimmed = customHtmlInput.trim();
     if (!trimmed) return;
     resetWalkerState({ resetLensToDefault: true });
+    ttsPrefetchCountRef.current = 0;
+    setCustomDiffTargetPath("");
     setActivePresetId("custom");
     setOriginalHtml(trimmed);
     setCurrentHtml(trimmed);
@@ -1947,8 +2045,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
   // Export handlers
   const handleDownloadDiff = () => {
-    const slug = activePresetId === "custom" ? "custom" : activePresetId;
-    downloadTextFile(`sensepatch-${slug}.diff`, unifiedDiff, "text/plain");
+    downloadTextFile(diffDownloadFilename, unifiedDiff, "text/plain");
   };
 
   const handleDownloadHtml = () => {
@@ -1984,6 +2081,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       verificationScope: {
         automatedAxeRules: true,
         behavioralModalProbing: true,
+        behavioralElementTabProbing: true,
         functionalPreservationCheck: Boolean(functionalRegressionCheck),
         structuralAndSmokeRegressionCheck: Boolean(functionalRegressionCheck),
         customBusinessLogicTesting: false,
@@ -1991,7 +2089,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         manualScreenReaderTesting: false,
       },
       scopeDisclaimer:
-        "Verifies automated WCAG 2.2 AA rules, synthetic modal keyboard probing, structural/smoke regression checks, and AI semantic heuristics. Does not verify custom application business logic or constitute full legal WCAG 2.2 AA or ADA conformance without manual human and assistive-technology review.",
+        "Verifies automated WCAG 2.2 AA rules, synthetic modal and non-modal keyboard Tab probing, structural/smoke regression checks, and AI semantic heuristics. Does not verify custom application business logic or constitute full legal WCAG 2.2 AA or ADA conformance without manual human and assistive-technology review.",
       deterministicAudit: auditResult
         ? {
             durationMs: auditResult.durationMs,
@@ -2952,7 +3050,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             </div>
             <div className="border-r border-zinc-800 px-3 py-2.5">
               <p className="font-mono text-xs uppercase tracking-wider text-zinc-300">
-                Modal Barriers
+                Focus Traps
               </p>
               <p
                 className={`mt-0.5 font-mono text-lg font-semibold tabular-nums ${
@@ -3570,7 +3668,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                         <h2 className="mb-2 flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-amber-300">
                           <Zap className="h-3.5 w-3.5" aria-hidden="true" />
                           {showTechnicalDetails
-                            ? `Modal Focus Issues (${auditResult.focusTraps.length})`
+                            ? `Keyboard & Modal Focus Issues (${auditResult.focusTraps.length})`
                             : auditResult.focusTraps.some((t) => t.isTrueKeyboardTrap)
                             ? `Keyboard Traps (${auditResult.focusTraps.length})`
                             : `Modal Dismissal Issues (${auditResult.focusTraps.length})`}
@@ -3916,6 +4014,25 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     >
                       {diffHasChanges ? "modified" : "unchanged"}
                     </span>
+                    <label
+                      htmlFor="diff-target-path-input"
+                      className="sr-only"
+                    >
+                      Target file path in diff
+                    </label>
+                    <input
+                      id="diff-target-path-input"
+                      type="text"
+                      value={customDiffTargetPath}
+                      onChange={(e) => setCustomDiffTargetPath(e.target.value)}
+                      placeholder={
+                        activePresetId === "custom"
+                          ? "custom.html"
+                          : `${activePresetId}.html`
+                      }
+                      aria-label="Target file path for diff patch"
+                      className="w-36 rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-emerald-500/50 focus:outline-none"
+                    />
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
@@ -4013,7 +4130,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     {[
                       {
                         key: "diff-git-apply",
-                        command: "git apply sensepatch.diff",
+                        command: `git apply ${diffDownloadFilename}`,
                       },
                       {
                         key: "diff-cli-audit",

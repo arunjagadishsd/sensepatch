@@ -142,6 +142,7 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
     "2. Fix color-only cues by adding explicit short status text strictly matching existing meaning (never invent new claims).",
     "3. Name all icon-only buttons/controls.",
     "4. Give every modal/dialog full WCAG APG keyboard behavior: Tab on the last focusable control wraps to the first, Shift+Tab on the first wraps to the last, Escape closes the dialog and restores focus to the previously focused opener, and the close control is a real <button type=\"button\">. Add minimal inline JS only for this keyboard and close behavior.",
+    "4b. Remove any non-modal keydown/onkeydown handler that calls event.preventDefault() on Tab or Shift+Tab and traps keyboard focus on an input, button, or link, while preserving all non-Tab behavior (such as Enter submission or form logic).",
     "5. Use clear semantic landmarks (<header>, <main>, <section>, <footer>) and logical heading order (h1 -> h2 -> h3).",
     "6. Mark decorative SVGs with aria-hidden=\"true\".",
     "7. Preserve the original visual design, existing scripts, and existing copy faithfully.",

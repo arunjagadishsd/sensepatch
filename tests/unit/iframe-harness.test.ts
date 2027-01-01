@@ -346,13 +346,15 @@ function createHarnessSandbox(
     type: string;
     key: string;
     code: string;
+    shiftKey: boolean;
     bubbles: boolean;
     cancelable: boolean;
     defaultPrevented = false;
-    constructor(type: string, init: { key?: string; code?: string; bubbles?: boolean; cancelable?: boolean } = {}) {
+    constructor(type: string, init: { key?: string; code?: string; shiftKey?: boolean; bubbles?: boolean; cancelable?: boolean } = {}) {
       this.type = type;
       this.key = init.key || "";
       this.code = init.code || "";
+      this.shiftKey = Boolean(init.shiftKey);
       this.bubbles = Boolean(init.bubbles);
       this.cancelable = Boolean(init.cancelable);
     }
@@ -1215,5 +1217,103 @@ describe("voice command matching and activation", () => {
     };
     expect(audit.deterministicFacts?.emptyColorDotCount).toBe(1);
     expect(audit.compactA11yTree).toContain("[COLOR-ONLY]");
+  });
+
+  it("detects non-modal Tab/Shift+Tab traps and keeps the simulated walker trapped on the control", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    // Clear existing elements so only the exact minimal repro is present
+    h.body.children.length = 0;
+
+    const main = createMockElement("main");
+    const h1 = createMockElement("h1", { text: "Library" });
+    const label = createMockElement("label", { attrs: { for: "q" }, text: "Search books" });
+    const trappedInput = createMockElement("input", {
+      id: "q",
+      attrs: { type: "text" },
+      onKeydown: (ev) => {
+        if (ev.key === "Tab") ev.preventDefault();
+      },
+    });
+    const searchBtn = createMockElement("button", { text: "Search" });
+    main.appendChild(h1);
+    main.appendChild(label);
+    main.appendChild(trappedInput);
+    main.appendChild(searchBtn);
+    h.body.appendChild(main);
+
+    const audit = runAuditNow(h) as AuditPayloadShape & {
+      features?: { hasModals?: boolean; hasElementFocusTrap?: boolean; hasConstrainedInputsOrErrors?: boolean };
+    };
+    expect(audit.focusTraps).toHaveLength(1);
+    expect(audit.focusTraps[0]).toMatchObject({
+      selector: "#q",
+      severity: "critical",
+      isTrueKeyboardTrap: true,
+      trapKind: "element",
+    });
+    expect(audit.features?.hasElementFocusTrap).toBe(true);
+    expect(audit.features?.hasModals).toBe(false);
+    expect(audit.compactA11yTree).toContain("element #q [TAB-TRAP]");
+
+    h.postedMessages.length = 0;
+    h.sendMessage({ type: "WALK_FOCUS", index: 0 });
+    h.flushTimers();
+    const firstStep = h.postedMessages.find((m) => m.type === "FOCUS_STEP");
+    expect(firstStep?.payload?.index).toBe(0);
+    expect((firstStep?.payload?.node as { selector?: string } | undefined)?.selector).toBe("#q");
+
+    h.postedMessages.length = 0;
+    h.sendMessage({ type: "WALK_FOCUS", direction: "next" });
+    h.flushTimers();
+    const nextStep = h.postedMessages.find((m) => m.type === "FOCUS_STEP");
+    expect(nextStep?.payload?.index).toBe(0);
+    expect(nextStep?.payload?.isTrapped).toBe(true);
+    expect(String(nextStep?.payload?.eventNotice || "")).toContain("Tab blocked! Focus is trapped");
+
+    h.postedMessages.length = 0;
+    h.sendMessage({ type: "WALK_FOCUS", direction: "prev" });
+    h.flushTimers();
+    const prevStep = h.postedMessages.find((m) => m.type === "FOCUS_STEP");
+    expect(prevStep?.payload?.index).toBe(0);
+    expect(prevStep?.payload?.isTrapped).toBe(true);
+    expect(String(prevStep?.payload?.eventNotice || "")).toContain("Shift+Tab blocked! Focus is trapped");
+  });
+
+  it("allows clean non-modal search input without preventDefault to advance normally", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    h.body.children.length = 0;
+
+    const main = createMockElement("main");
+    const h1 = createMockElement("h1", { text: "Library" });
+    const label = createMockElement("label", { attrs: { for: "q" }, text: "Search books" });
+    const cleanInput = createMockElement("input", {
+      id: "q",
+      attrs: { type: "text" },
+    });
+    const searchBtn = createMockElement("button", { text: "Search" });
+    main.appendChild(h1);
+    main.appendChild(label);
+    main.appendChild(cleanInput);
+    main.appendChild(searchBtn);
+    h.body.appendChild(main);
+
+    const audit = runAuditNow(h) as AuditPayloadShape & {
+      features?: { hasElementFocusTrap?: boolean; hasConstrainedInputsOrErrors?: boolean };
+    };
+    expect(audit.focusTraps).toHaveLength(0);
+    expect(audit.features?.hasElementFocusTrap).toBe(false);
+    expect(audit.features?.hasConstrainedInputsOrErrors).toBe(false);
+
+    h.postedMessages.length = 0;
+    h.sendMessage({ type: "WALK_FOCUS", index: 0 });
+    h.flushTimers();
+    h.postedMessages.length = 0;
+    h.sendMessage({ type: "WALK_FOCUS", direction: "next" });
+    h.flushTimers();
+    const nextStep = h.postedMessages.find((m) => m.type === "FOCUS_STEP");
+    expect(nextStep?.payload?.index).toBe(1);
+    expect(nextStep?.payload?.isTrapped).toBe(false);
   });
 });

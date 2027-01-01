@@ -193,6 +193,42 @@ describe("reconcileSemanticGates", () => {
     expect(failingContrast.actionableFailingGateIds).toEqual(["color_muted_hint_legibility"]);
     expect(failingContrast.gates[0].verificationSource).toBe("deterministic_dom");
   });
+
+  it("deterministically overrides mistaken model passes on focus gates when focusTrapCount > 0", () => {
+    const facts = baseFacts({ focusTrapCount: 1 });
+    const result = reconcileSemanticGates(
+      [
+        gate("focus_no_modal_trap", { category: "focus", passed: true, probability: 0.94 }),
+        gate("focus_logical_order", { category: "focus", passed: true, probability: 0.88 }),
+      ],
+      facts,
+    );
+    expect(result.actionableFailingGateIds).toEqual([
+      "focus_no_modal_trap",
+      "focus_logical_order",
+    ]);
+    for (const g of result.gates) {
+      expect(g.passed).toBe(false);
+      expect(g.rawModelPassed).toBe(true);
+      expect(g.verificationSource).toBe("deterministic_dom");
+    }
+  });
+
+  it("reconciles hierarchy_action_affordance to passed when all controls are native, named, and contrast-passing", () => {
+    const result = reconcileSemanticGates(
+      [gate("hierarchy_action_affordance", { type: "score", score: 1, category: "hierarchy", passed: false })],
+      baseFacts({
+        axeViolationIds: [],
+        focusTrapCount: 0,
+        nonSemanticClickables: [],
+        namelessControls: [],
+      }),
+    );
+    expect(result.reconciledGateCount).toBe(1);
+    expect(result.gates[0].passed).toBe(true);
+    expect(result.gates[0].verificationSource).toBe("reconciled_by_dom");
+    expect(result.advisoryGateIds).toEqual([]);
+  });
 });
 
 describe("buildFunctionalRegressionCheck", () => {

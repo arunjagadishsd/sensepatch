@@ -50,8 +50,24 @@ export function reconcileSemanticGates(
     const isAdvisory = ADVISORY_SCORE_GATE_IDS.has(gate.id);
 
     // Passing gates keep passed=true and carry provenance metadata,
-    // except when deterministic DOM evidence explicitly proves a color-only status cue.
+    // except when deterministic DOM evidence explicitly proves a defect.
     if (gate.passed) {
+      if (
+        facts &&
+        facts.focusTrapCount > 0 &&
+        (gate.id === "focus_no_modal_trap" || gate.id === "focus_logical_order")
+      ) {
+        return {
+          ...gate,
+          passed: false,
+          rawModelPassed: true,
+          advisory: false,
+          verificationSource: "deterministic_dom",
+          evidence: `Observed: deterministic keyboard probe detected ${facts.focusTrapCount} focus trap(s)`,
+          reason:
+            "Browser keyboard probe detected a focus trap blocking Tab or dialog exit.",
+        };
+      }
       if (
         facts &&
         gate.id === "color_only_status_cue" &&
@@ -81,6 +97,21 @@ export function reconcileSemanticGates(
 
     // Advisory subjective score rubrics are separated from actionable defects.
     if (isAdvisory) {
+      if (
+        facts &&
+        gate.id === "hierarchy_action_affordance" &&
+        facts.axeViolationIds.length === 0 &&
+        facts.focusTrapCount === 0 &&
+        facts.nonSemanticClickables.length === 0 &&
+        facts.namelessControls.length === 0
+      ) {
+        reconciledGateCount += 1;
+        return reconcilePass(
+          gate,
+          "All visible controls use native semantics with accessible names and passing contrast.",
+          "Verified by DOM: 0 non-semantic controls, 0 nameless controls, 0 contrast violations",
+        );
+      }
       return {
         ...gate,
         advisory: true,

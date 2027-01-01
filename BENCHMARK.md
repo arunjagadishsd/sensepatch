@@ -1,13 +1,13 @@
 # SensePatch 25-Case Accessibility Benchmark
 
-Generated: 2027-01-01T16:43:29.470Z
+Generated: 2027-01-01T17:17:36.886Z
 
-- **Code revision:** HEAD `c41652ef56a6097ff15d6f551a28fcd0d65b3f48` (commit date 2027-01-01T22:13:00+05:30)
-- **Working tree at run time:** clean (no tracked modifications)
-- **Source fingerprint (SHA-256):** `2c4daaf1571dd22fed1c0f86cf531b949880aa4ec46a43ece4626f52c3f968b7` (`src/lib/iframe-harness.ts`), `c54bcff6e1f7432585039387087633aadb5153b67dd140c4d0a6aa11f34015fc` (`benchmark/cases.mjs`), `4386f150016c32775187f822758f7381d95639d3036462c1e9abc03fe64b452c` (`benchmark/run-benchmark.mjs`); all file hashes are in `benchmark/results.json`.
+- **Code revision:** HEAD `f58f1c61c9655eeeaeebef22c83ba970b3351868` (commit date 2027-01-01T22:15:23+05:30)
+- **Working tree at run time:** **dirty** — tracked modifications: `M src/app/api/audit-semantic/route.ts`, `M src/app/api/compile-patch/route.ts`, `M src/components/SensePatchStudio.tsx`, `M src/lib/iframe-harness.ts`, `M src/lib/semantic-reconciler.ts`, `M src/lib/wcag-gates.ts`, `M src/types/audit.ts`, `M tests/unit/iframe-harness.test.ts`, `M tests/unit/semantic-reconciler.test.ts`, `M tests/unit/wcag-gates.test.ts`
+- **Source fingerprint (SHA-256):** `1dbe9e57d6edca293ba0e839c9ba9c5dc2b2ad297703a2f4716e7ad9708e64d4` (`src/lib/iframe-harness.ts`), `c54bcff6e1f7432585039387087633aadb5153b67dd140c4d0a6aa11f34015fc` (`benchmark/cases.mjs`), `4386f150016c32775187f822758f7381d95639d3036462c1e9abc03fe64b452c` (`benchmark/run-benchmark.mjs`); all file hashes are in `benchmark/results.json`.
 - **Runtime:** Node `v26.3.0`, Playwright Chromium `161.0.8219.4`, axe-core `4.14.1`, platform `win32 10.0.26300 x64`, base URL `http://localhost:3000`
 - **Server API configured (from `/api/health`):** `true`
-- **Run nonce:** `810d09d9ee81`
+- **Run nonce:** `e050e4d391eb`
 - **Machine-readable evidence:** `benchmark/results.json` (observed violations, traps, compact a11y trees, semantic gate outputs, repair turns, functional snapshots).
 
 ## 1. Case set and ground truth
@@ -85,7 +85,7 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 | `alt-missing-svg` | alt | The chart has no alt attribute at all. | image-alt (1 node) | violation:image-alt; tree:[NO-ALT] | alt_meaningful_visual_info (1%) | yes |
 | `alt-empty-svg` | alt | An informative chart is marked with empty alt text, hiding its content from screen readers. | — | tree:[NO-ALT] | alt_meaningful_visual_info (1%) | yes |
 | `ambiguous-links` | links-forms | Vague link labels ('Click here', repeated 'Read more') do not describe their destinations. | — | tree:[AMBIGUOUS]; focusNode:isAmbiguousLink:body > main > ul > li:nth-of-type(1) > a | link_ambiguous_text (1%); link_generic_learn_more (1%) | yes |
-| `unlabeled-text-input` | links-forms | The full-name input has no label, aria-label, or aria-labelledby. | label (1 node) | violation:label; tree:[NAMELESS]; focusNode:isNameless:#full-name | cognitive_label_comprehension (33%) | yes |
+| `unlabeled-text-input` | links-forms | The full-name input has no label, aria-label, or aria-labelledby. | label (1 node) | violation:label; tree:[NAMELESS]; focusNode:isNameless:#full-name | cognitive_label_comprehension (31%) | yes |
 | `placeholder-only-input` | links-forms | The account number field has no persistent label and only a disappearing placeholder. | — | tree:[placeholder-only]; focusNode:isNameless:#account-number | cognitive_label_comprehension (44%) | yes |
 | `missing-landmarks` | structure | No main, header, or footer landmark exists around the primary content. | region (1 node); landmark-one-main (1 node) | violation:region; violation:landmark-one-main; tree:landmarks: NONE | hierarchy_landmark_coherence (2%) | yes |
 | `heading-skip` | structure | Section headings jump from h1 to h3, skipping the h2 level. | heading-order (1 node) | violation:heading-order | hierarchy_heading_semantics (41%) | yes |
@@ -109,12 +109,12 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 
 | Case | Category | Turns | Final compile status | Models used | Final Code Issues | Final Keyboard Traps | Functional preservation | Final semantic failing gates | Repair latency | Outcome |
 | --- | --- | ---: | --- | --- | ---: | ---: | --- | --- | ---: | --- |
-| `modal-escape-blocked` | modal | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 10.20 s | **PASS** |
-| `clickable-div-card` | clickable | 2 | verified | gemini-4-hydrogen, gemini-helium | 0 | 0 | passed | 0 | 16.98 s | **PASS** |
-| `color-status-dots` | color | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 8.51 s | **PASS** |
-| `alt-filename-svg` | alt | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 16.48 s | **PASS** |
-| `ambiguous-links` | links-forms | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 9.03 s | **PASS** |
-| `heading-skip` | structure | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 8.89 s | **PASS** |
+| `modal-escape-blocked` | modal | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 9.74 s | **PASS** |
+| `clickable-div-card` | clickable | 2 | verified | gemini-4-hydrogen, gemini-helium | 0 | 0 | passed | 0 | 18.41 s | **PASS** |
+| `color-status-dots` | color | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 8.38 s | **PASS** |
+| `alt-filename-svg` | alt | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 13.46 s | **PASS** |
+| `ambiguous-links` | links-forms | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 7.19 s | **PASS** |
+| `heading-skip` | structure | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 8.09 s | **PASS** |
 
 - **Repair pass rate:** 6/6 curated cases (100.0%).
 - **Repair pass definition:** Code Issues = 0, Keyboard Traps = 0, and functional preservation passed.
@@ -134,11 +134,11 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 
 | Metric | n | Median | Min | Max | Definition |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Baseline raw axe run | 25 | 62 ms | 53 ms | 1180 ms | Browser-reported `axe.run` duration on raw case HTML |
-| Harness deterministic audit wall | 25 | 264 ms | 219 ms | 303 ms | srcdoc assignment → real `AUDIT_RESULT` postMessage in headless Chromium |
-| Semantic API server latency | 25 | 458 ms | 327 ms | 670 ms | Server-reported `latencyMs` on successful live `/api/audit-semantic` responses |
-| SensePatch end-to-end audit wall | 25 | 921 ms | 788 ms | 1096 ms | Harness wall + screenshot capture + browser semantic fetch wall (successful semantic cases) |
-| Closed-loop repair latency | 6 | 9.61 s | 8.51 s | 16.98 s | First compile request → final re-audit/semantic verification (curated attempted cases) |
+| Baseline raw axe run | 25 | 52 ms | 45 ms | 1264 ms | Browser-reported `axe.run` duration on raw case HTML |
+| Harness deterministic audit wall | 25 | 227 ms | 212 ms | 248 ms | srcdoc assignment → real `AUDIT_RESULT` postMessage in headless Chromium |
+| Semantic API server latency | 25 | 440 ms | 284 ms | 530 ms | Server-reported `latencyMs` on successful live `/api/audit-semantic` responses |
+| SensePatch end-to-end audit wall | 25 | 842 ms | 715 ms | 1005 ms | Harness wall + screenshot capture + browser semantic fetch wall (successful semantic cases) |
+| Closed-loop repair latency | 6 | 9.06 s | 7.19 s | 18.41 s | First compile request → final re-audit/semantic verification (curated attempted cases) |
 
 ## 8. Live API observations and failure disclosures
 

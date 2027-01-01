@@ -5,6 +5,7 @@ import {
   WCAG_GATES,
   buildDecisionQuestions,
   enforceTokenBudget,
+  getApplicableGates,
 } from "@/lib/wcag-gates";
 import { estimateTokens } from "@/lib/iframe-harness";
 
@@ -61,5 +62,22 @@ describe("WCAG 2.2 AA semantic gates", () => {
     expect(textOnlyBudget.estimatedTotalTokens).toBeLessThanOrEqual(
       MAX_DECISION_INPUT_TOKENS
     );
+  });
+
+  it("getApplicableGates skips cognitive_error_recovery without constraints and includes focus_no_modal_trap for element traps", () => {
+    const gates = getApplicableGates({
+      hasForms: true,
+      hasModals: false,
+      hasImages: false,
+      hasLinks: false,
+      hasDeadlines: false,
+      hasColorDots: false,
+      hasElementFocusTrap: true,
+      hasConstrainedInputsOrErrors: false,
+    });
+    const ids = new Set(gates.map((g) => g.id));
+    expect(ids.has("cognitive_error_recovery")).toBe(false);
+    expect(ids.has("focus_no_modal_trap")).toBe(true);
+    expect(ids.has("focus_escape_dismissal")).toBe(false);
   });
 });

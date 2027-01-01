@@ -88,6 +88,8 @@ const AuditSemanticRequestSchema = z.object({
       hasHeadingPlaceholder: z.boolean().optional(),
       hasLinkPlaceholder: z.boolean().optional(),
       hasButtonPlaceholder: z.boolean().optional(),
+      hasElementFocusTrap: z.boolean().optional(),
+      hasConstrainedInputsOrErrors: z.boolean().optional(),
     })
     .optional(),
   deterministicFacts: DeterministicFactsSchema.optional(),
@@ -212,6 +214,9 @@ function extractTreeSignals(tree: string): TreeSignals {
       if (/\[nonfocusable-close\]/i.test(rawLine)) {
         signals.modalNonfocusableClose.push(line);
       }
+    }
+    if (/^element\b/i.test(rawLine) && /\[tab-trap\]/i.test(rawLine)) {
+      signals.modalTraps.push(line);
     }
 
     const linkMatch = rawLine.match(/^link\b(?:\s+"([^"]*)")?/i);
