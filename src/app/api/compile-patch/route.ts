@@ -1,0 +1,361 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createTwoFilesPatch } from "diff";
+import { getGeminiClient, isGeminiConfigured, MODELS } from "@/lib/gemini/client";
+import { runWithModelCascade, trimForGemma } from "@/lib/gemini/cascade";
+import type { PatchCompileTurn } from "@/types/audit";
+
+const CompilePatchRequestSchema = z.object({
+  html: z.string().min(1).max(200_000),
+  violations: z
+    .array(
+      z.object({
+        id: z.string(),
+        impact: z.string().nullable().optional(),
+        description: z.string().optional(),
+        help: z.string().optional(),
+        nodes: z
+          .array(
+            z.object({
+              target: z.array(z.string()).optional(),
+              html: z.string().optional(),
+              failureSummary: z.string().optional(),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .optional(),
+  focusTraps: z
+    .array(
+      z.object({
+        id: z.string(),
+        selector: z.string(),
+        title: z.string(),
+        description: z.string(),
+        blocksEscape: z.boolean().optional(),
+        blocksTabEscape: z.boolean().optional(),
+        hasFocusableClose: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  semanticGateIds: z.array(z.string()).optional(),
+  compactA11yTree: z.string().max(20_000).optional(),
+  previousInteractionId: z.string().max(256).optional(),
+  turn: z.number().int().min(1).max(5).optional(),
+  failureReport: z.string().max(12_000).optional(),
+});
+
+const PatchOutputSchema = z.object({
+  summary: z.string().min(1),
+  rationale: z.array(z.string()).default([]),
+  patchedHtml: z.string().min(1),
+});
+
+function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "Patch compilation failed.";
+  return raw.replace(/AIza[0-9A-Za-z_-]{10,}/g, "[REDACTED]").slice(0, 300);
+}
+
+function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): string {
+  const turn = input.turn ?? 1;
+  const violationSummary =
+    input.violations && input.violations.length > 0
+      ? input.violations
+          .slice(0, 15)
+          .map((v) => {
+            const firstTarget = v.nodes?.[0]?.target?.join(" ") ?? "unknown";
+            return `- [${v.impact ?? "moderate"}] ${v.id}: ${v.help ?? v.description ?? ""} (target: ${firstTarget})`;
+          })
+          .join("\n")
+      : "- None reported";
+
+  const focusTrapSummary =
+    input.focusTraps && input.focusTraps.length > 0
+      ? input.focusTraps
+          .map(
+            (t) =>
+              `- ${t.title} (${t.selector}): ${t.description} [blocksEscape=${String(t.blocksEscape)}, blocksTabEscape=${String(t.blocksTabEscape)}, hasFocusableClose=${String(t.hasFocusableClose)}]`,
+          )
+          .join("\n")
+      : "- None reported";
+
+  const semanticSummary =
+    input.semanticGateIds && input.semanticGateIds.length > 0
+      ? input.semanticGateIds.join(", ")
+      : "None reported";
+
+  const repairSection =
+    turn > 1 || input.failureReport
+      ? `\nSELF-REPAIR TURN ${turn}:\nThe previous patch did NOT fully pass verification. Fix every remaining issue below while keeping previously fixed items intact:\n${input.failureReport ?? "Resolve all remaining accessibility violations and semantic failures."}\n`
+      : "";
+
+  return [
+    "You are SensePatch, an expert WCAG 2.2 AA accessibility compiler.",
+    "Rewrite the provided HTML document/fragment so it passes axe-core deterministic checks, eliminates keyboard focus traps, and satisfies semantic accessibility gates WITHOUT altering visual branding, core task flow, or real content meaning.",
+    repairSection,
+    "REQUIREMENTS:",
+    "1. Ensure <html lang=\"en\"> and a proper <title> if a full HTML document is supplied.",
+    "2. Replace ambiguous link text ('click here', 'learn more') with specific destination text.",
+    "3. Fix color-only cues by adding explicit text labels, status prefixes, or ARIA attributes.",
+    "4. Replace filename or generic alt text with meaningful descriptions (or alt=\"\" for decorative visuals).",
+    "5. Name all icon-only buttons/controls and ensure every close/dismiss control is a real <button> reachable via Tab.",
+    "6. Ensure any modal/dialog supports Escape key dismissal (add concise inline JS if needed) and never traps keyboard focus permanently.",
+    "7. Preserve the original layout style and keep scripts/styles self-contained and safe.",
+    "",
+    "DETERMINISTIC AXE VIOLATIONS:",
+    violationSummary,
+    "",
+    "FOCUS TRAPS:",
+    focusTrapSummary,
+    "",
+    "FAILING SEMANTIC GATES:",
+    semanticSummary,
+    input.compactA11yTree
+      ? `\nCOMPACT A11Y TREE:\n${input.compactA11yTree.slice(0, 2000)}`
+      : "",
+    "",
+    "SOURCE HTML:",
+    "```html",
+    input.html,
+    "```",
+    "",
+    "Respond ONLY with a valid JSON object matching this exact schema (no markdown commentary outside JSON):",
+    `{"summary":"concise 1-sentence summary of fixes","rationale":["bullet 1","bullet 2"],"patchedHtml":"full repaired HTML string"}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function extractTextFromInteraction(interaction: unknown): string {
+  if (!interaction || typeof interaction !== "object") return "";
+  const record = interaction as Record<string, unknown>;
+
+  if (typeof record.text === "string" && record.text.trim()) {
+    return record.text;
+  }
+
+  if (Array.isArray(record.outputs)) {
+    const chunks: string[] = [];
+    for (const item of record.outputs) {
+      if (typeof item === "string") {
+        chunks.push(item);
+      } else if (item && typeof item === "object") {
+        const out = item as Record<string, unknown>;
+        if (out.type === "text" && typeof out.text === "string") {
+          chunks.push(out.text);
+        } else if (typeof out.text === "string") {
+          chunks.push(out.text);
+        }
+      }
+    }
+    if (chunks.length > 0) return chunks.join("\n");
+  }
+
+  if (Array.isArray(record.candidates)) {
+    const chunks: string[] = [];
+    for (const cand of record.candidates) {
+      if (!cand || typeof cand !== "object") continue;
+      const content = (cand as Record<string, unknown>).content;
+      if (!content || typeof content !== "object") continue;
+      const parts = (content as Record<string, unknown>).parts;
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        if (part && typeof part === "object" && typeof (part as Record<string, unknown>).text === "string") {
+          chunks.push((part as Record<string, unknown>).text as string);
+        }
+      }
+    }
+    if (chunks.length > 0) return chunks.join("\n");
+  }
+
+  return "";
+}
+
+function parsePatchJson(rawText: string): z.infer<typeof PatchOutputSchema> | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+
+  const candidates: string[] = [trimmed];
+
+  // Unwrap fenced ```json ... ``` blocks if present.
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fencedMatch && fencedMatch[1]) {
+    candidates.unshift(fencedMatch[1].trim());
+  }
+
+  // Fallback slice from first { to last }.
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const json = JSON.parse(candidate);
+      const validated = PatchOutputSchema.safeParse(json);
+      if (validated.success) {
+        return validated.data;
+      }
+    } catch {
+      // Try next candidate.
+    }
+  }
+
+  return null;
+}
+
+export async function POST(
+  request: Request,
+): Promise<NextResponse<PatchCompileTurn | { error: string }>> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  const parsedRequest = CompilePatchRequestSchema.safeParse(body);
+  if (!parsedRequest.success) {
+    return NextResponse.json(
+      { error: "Invalid request payload for patch compilation." },
+      { status: 400 },
+    );
+  }
+
+  const payload = parsedRequest.data;
+  const turn = payload.turn ?? 1;
+
+  if (!isGeminiConfigured()) {
+    return NextResponse.json(
+      {
+        turn,
+        model: MODELS.PATCH_PRIMARY,
+        latencyMs: 0,
+        summary: "GEMINI_API_KEY is not configured.",
+        rationale: [],
+        patchedHtml: payload.html,
+        status: "unconfigured",
+      },
+      { status: 200 },
+    );
+  }
+
+  const client = getGeminiClient();
+  if (!client) {
+    return NextResponse.json(
+      {
+        turn,
+        model: MODELS.PATCH_PRIMARY,
+        latencyMs: 0,
+        summary: "GEMINI_API_KEY is not configured.",
+        rationale: [],
+        patchedHtml: payload.html,
+        status: "unconfigured",
+      },
+      { status: 200 },
+    );
+  }
+
+  const prompt = buildPatchPrompt(payload);
+  const startedAt = Date.now();
+
+  try {
+    const runAttempt = async (promptText: string) =>
+      runWithModelCascade({
+        execute: async ({ model, isGemma, tierIndex }) => {
+          const modelInput = isGemma ? trimForGemma(promptText) : promptText;
+          const interaction = await client.interactions.create({
+            model,
+            input: modelInput,
+            store: true,
+            ...(tierIndex === 0 && payload.previousInteractionId
+              ? { previous_interaction_id: payload.previousInteractionId }
+              : {}),
+            ...(!isGemma ? { thinking_level: "medium" as const } : {}),
+          });
+          return interaction;
+        },
+      });
+
+    let cascade = await runAttempt(prompt);
+    let rawText = extractTextFromInteraction(cascade.result);
+    let patchOutput = parsePatchJson(rawText);
+
+    // Retry once with a stricter JSON schema reminder on malformed output.
+    if (!patchOutput) {
+      const repairPrompt = `${prompt}\n\nIMPORTANT: Your previous output could not be parsed as valid JSON. Return ONLY a single valid JSON object with keys "summary" (string), "rationale" (string[]), and "patchedHtml" (string). Do NOT wrap in markdown fences.`;
+      cascade = await runAttempt(repairPrompt);
+      rawText = extractTextFromInteraction(cascade.result);
+      patchOutput = parsePatchJson(rawText);
+    }
+
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    const interactionRecord = cascade.result as { id?: string } | undefined;
+    const interactionId =
+      typeof interactionRecord?.id === "string"
+        ? interactionRecord.id
+        : undefined;
+
+    if (!patchOutput) {
+      return NextResponse.json(
+        {
+          turn,
+          interactionId,
+          previousInteractionId: payload.previousInteractionId,
+          model: cascade.model,
+          fallbackTier: cascade.fallbackTier,
+          latencyMs,
+          summary: "Model returned an invalid patch schema after retry.",
+          rationale: [],
+          patchedHtml: payload.html,
+          status: "failed",
+          error: "Schema validation failed for compiled patch JSON.",
+        },
+        { status: 502 },
+      );
+    }
+
+    const unifiedDiff = createTwoFilesPatch(
+      "original.html",
+      "patched.html",
+      payload.html,
+      patchOutput.patchedHtml,
+      "before",
+      "after",
+    );
+
+    const result: PatchCompileTurn = {
+      turn,
+      interactionId,
+      previousInteractionId: payload.previousInteractionId,
+      model: cascade.model,
+      fallbackTier: cascade.fallbackTier,
+      latencyMs,
+      summary: patchOutput.summary,
+      rationale: patchOutput.rationale,
+      patchedHtml: patchOutput.patchedHtml,
+      unifiedDiff,
+      status: "applied",
+    };
+
+    return NextResponse.json(result, { status: 200 });
+  } catch (err) {
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    return NextResponse.json(
+      {
+        turn,
+        previousInteractionId: payload.previousInteractionId,
+        model: MODELS.PATCH_PRIMARY,
+        latencyMs,
+        summary: "Patch compilation failed.",
+        rationale: [],
+        patchedHtml: payload.html,
+        status: "failed",
+        error: sanitizeErrorMessage(err),
+      },
+      { status: 502 },
+    );
+  }
+}

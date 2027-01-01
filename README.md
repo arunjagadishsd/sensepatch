@@ -1,36 +1,90 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SensePatch — Live Accessibility Compiler
 
-## Getting Started
+**SensePatch** is a zero-login, live accessibility compiler that detects both deterministic and semantic WCAG 2.2 AA barriers inside a sandboxed HTML preview, lets you experience them through sensory lenses and a Tab-focus walker, and compiles verified unified `.diff` patches with a closed-loop repair cycle.
 
-First, run the development server:
+## Why SensePatch Exists
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **95.9% failure rate** — According to the WebAIM Million 2026 report, 95.9% of home pages still fail automated WCAG checks, and automated rule engines alone miss critical semantic barriers (color-only indicators, ambiguous link text, deceptive icons, filename `alt` text, and real JavaScript focus traps).
+- **April 26, 2027 deadline** — Public entities and civic portals face the federal **ADA Title II** web and mobile accessibility compliance deadline requiring conformance with **WCAG 2.2 Level AA**.
+
+SensePatch closes the gap between static linters and real human accessibility by pairing deterministic browser verification (`axe-core` + a live focus-trap engine) with atomic semantic evaluation (`gemini-decision-2`), multi-turn patch compilation (`gemini-helium` via the Interactions API), and native screen-reader audio synthesis (`gemini-3.8-flash-tts`).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Client["Browser Studio (Next.js 16 + React 19)"]
+    Iframe["Sandboxed Live iframe\n(srcdoc + Vision Lenses)"]
+    Axe["axe-core 4.14.1\n(WCAG 2.2 AA Rules)"]
+    Trap["Focus-Order & Focus-Trap Engine\n(Tab / Escape Probes + A11y Tree)"]
+    Diff["Verified Diff & Export\n(.diff / .html / .json)"]
+  end
+
+  subgraph Server["Next.js App Router API (Server-Only Key)"]
+    Decision["POST /api/audit-semantic\ngemini-decision-2\n(28 Atomic Gates, <=950 Input Tok)"]
+    Patch["POST /api/compile-patch\ngemini-helium Interactions API\n(429/503 Cascade + Self-Repair)"]
+    TTS["POST /api/screen-reader-tts\ngemini-3.8-flash-tts\n(Web Speech Fallback)"]
+  end
+
+  Iframe --> Axe
+  Iframe --> Trap
+  Axe --> Decision
+  Trap -->|"Compact A11y Tree (<=270 tok)"| Decision
+  Decision --> Patch
+  Patch -->|"Hot-Reload Patched HTML\n(Turns 1-3 via previous_interaction_id)"| Iframe
+  Patch --> Diff
+  Trap --> TTS
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Gemini Models Used (Dec 2026)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+SensePatch strictly uses the following server-side models via `@google/genai` (`v1beta`):
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Role | Model ID | Purpose |
+| --- | --- | --- |
+| Semantic Gate Engine | `gemini-decision-2` | Evaluates 28 atomic `noul` and `score` WCAG 2.2 AA gates with calibrated probabilities and `0` output tokens. |
+| Primary Patch Compiler | `gemini-helium` | Multi-turn Interactions API (`store: true`, `previous_interaction_id`) generating structured patches. |
+| Fallback Tier 1 | `gemini-4-hydrogen` | Automatic cascade fallback on HTTP 429/503. |
+| Fallback Tier 2 | `gemini-3.5-flash-lite` | Low-latency cascade fallback on HTTP 429/503. |
+| Fallback Tier 3 | `gemma-4-31b-it` | Open-weight fallback with automatic prompt trimming (`<= 2,500` tokens). |
+| Fallback Tier 4 | `gemma-4-26b-a4b-it` | Final cascade fallback with automatic prompt trimming (`<= 2,500` tokens). |
+| Screen-Reader Voice | `gemini-3.8-flash-tts` | Synthesizes verbatim focus-node announcements with instant Web Speech fallback. |
 
-## Learn More
+When `GEMINI_API_KEY` is unset, SensePatch runs honestly in **Local Mode** (`configured: false`): no scores or latencies are fabricated, while the sandboxed preview, `axe-core` audit, focus-trap detector, sensory lenses, diff viewer, and Web Speech synthesis remain 100% live.
 
-To learn more about Next.js, take a look at the following resources:
+## Open-Source Dependencies
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- **axe-core** (`^4.14.1`) — Deterministic WCAG 2.2 AA rule engine served same-origin from `/axe.min.js`.
+- **Next.js** (`16.5.3`) & **React** (`19.3.1`) — Full-stack App Router framework.
+- **Tailwind CSS** (`4.3.3`) — Utility-first dark developer-tool styling.
+- **diff** (`^10.0.1`) — Unified patch generation (`createTwoFilesPatch`).
+- **Zod** (`^4.6.7`) — Strict runtime schema validation for API requests and model outputs.
+- **Lucide React** (`^1.98.0`) — Crisp UI iconography.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Local Setup (PowerShell-Safe)
 
-## Deploy on Vercel
+```powershell
+npm install; npm run dev
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Open `http://localhost:3000`. To enable live Gemini semantic gates, patch compilation, and neural TTS, copy `.env.example` to `.env.local` and set `GEMINI_API_KEY`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Verification Commands
+
+```powershell
+# Unit tests (Vitest)
+npm test
+
+# End-to-end tests (Playwright headless Chromium, requires server running)
+npm run test:e2e
+
+# Concurrent burst load test (20 parallel judge sessions, requires server running)
+npm run test:load
+```
+
+## Deploying to Vercel
+
+1. Push the repository to GitHub and import it into Vercel (Framework Preset: **Next.js**).
+2. Under **Project Settings → Environment Variables**, add:
+   - `GEMINI_API_KEY` — your server-only Google Gemini API key.
+3. Deploy. Verify live status via `GET /api/health` (returns `{ "configured": true }` or `{ "configured": false }` without exposing any secret details).

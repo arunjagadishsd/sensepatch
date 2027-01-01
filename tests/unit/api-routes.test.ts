@@ -1,0 +1,262 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockDecisionsCreate, mockInteractionsCreate, mockState } = vi.hoisted(() => ({
+  mockDecisionsCreate: vi.fn(),
+  mockInteractionsCreate: vi.fn(),
+  mockState: {
+    configured: false,
+  },
+}));
+
+vi.mock("@/lib/gemini/client", () => ({
+  MODELS: {
+    DECISION: "gemini-decision-2",
+    PATCH_PRIMARY: "gemini-helium",
+    PATCH_CASCADE: [
+      "gemini-helium",
+      "gemini-4-hydrogen",
+      "gemini-3.5-flash-lite",
+      "gemma-4-31b-it",
+      "gemma-4-26b-a4b-it",
+    ],
+    TTS: "gemini-3.8-flash-tts",
+  },
+  isGeminiConfigured: () => mockState.configured,
+  getGeminiClient: () =>
+    mockState.configured
+      ? {
+          decisions: { create: mockDecisionsCreate },
+          interactions: { create: mockInteractionsCreate },
+        }
+      : null,
+}));
+
+import { GET as getHealth } from "@/app/api/health/route";
+import { POST as postAuditSemantic } from "@/app/api/audit-semantic/route";
+import { POST as postCompilePatch } from "@/app/api/compile-patch/route";
+import { POST as postScreenReaderTts } from "@/app/api/screen-reader-tts/route";
+import { WCAG_GATES } from "@/lib/wcag-gates";
+
+function jsonRequest(url: string, body: unknown): Request {
+  return new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("API routes", () => {
+  beforeEach(() => {
+    mockState.configured = false;
+    mockDecisionsCreate.mockReset();
+    mockInteractionsCreate.mockReset();
+  });
+
+  describe("GET /api/health", () => {
+    it("returns { configured: false } cleanly without leaking secrets", async () => {
+      const res = await getHealth();
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toEqual({ configured: false });
+      expect(Object.keys(body)).toEqual(["configured"]);
+    });
+
+    it("returns { configured: true } when configured", async () => {
+      mockState.configured = true;
+      const res = await getHealth();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ configured: true });
+    });
+  });
+
+  describe("POST /api/audit-semantic", () => {
+    it("returns honest unconfigured response without fabricated scores or latencies", async () => {
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: "html > main > h1: Utility Aid",
+          presetId: "municipal-aid",
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.configured).toBe(false);
+      expect(body.mode).toBe("unconfigured");
+      expect(body.latencyMs).toBe(0);
+      expect(body.outputTokens).toBe(0);
+      expect(body.overallScore).toBe(0);
+      expect(body.gates).toEqual([]);
+      expect(mockDecisionsCreate).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 on invalid Zod payload", async () => {
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          // missing compactA11yTree
+          presetId: "municipal-aid",
+        })
+      );
+      expect(res.status).toBe(400);
+    });
+
+    it("returns parsed Decision 2 gates with outputTokens === 0 on mocked 200", async () => {
+      mockState.configured = true;
+      const answers: Record<string, unknown> = {};
+      for (const gate of WCAG_GATES) {
+        if (gate.type === "noul") {
+          answers[gate.id] = { noul: true, confidence: 0.91 };
+        } else {
+          answers[gate.id] = {
+            score: 2,
+            confidence: 0.85,
+            probabilities: [0.05, 0.1, 0.7, 0.15],
+          };
+        }
+      }
+      mockDecisionsCreate.mockResolvedValueOnce({
+        answers,
+        usage: { total_input_tokens: 612, total_output_tokens: 0 },
+      });
+
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: "html[no-lang] > main > a: Click here",
+          htmlHash: "unit-test-decision-unique-hash-1",
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.configured).toBe(true);
+      expect(body.model).toBe("gemini-decision-2");
+      expect(body.outputTokens).toBe(0);
+      expect(body.gates).toHaveLength(28);
+      expect(body.mode).toBe("a11y-tree-only");
+    });
+  });
+
+  describe("POST /api/compile-patch", () => {
+    it("returns honest unconfigured response without calling Gemini", async () => {
+      const html = "<html><body><main><h1>Test</h1></main></body></html>";
+      const res = await postCompilePatch(
+        jsonRequest("http://localhost:3000/api/compile-patch", { html })
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.status).toBe("unconfigured");
+      expect(body.patchedHtml).toBe(html);
+      expect(body.latencyMs).toBe(0);
+      expect(mockInteractionsCreate).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 on invalid Zod JSON payload", async () => {
+      const res = await postCompilePatch(
+        jsonRequest("http://localhost:3000/api/compile-patch", {
+          turn: "not-a-number",
+        })
+      );
+      expect(res.status).toBe(400);
+    });
+
+    it("cascades to fallback model on HTTP 429 and returns valid diff patch", async () => {
+      mockState.configured = true;
+      const err429 = Object.assign(new Error("Rate limit exceeded"), { status: 429 });
+      const patchedHtml =
+        '<html lang="en"><body><main><h1>Test</h1></main></body></html>';
+
+      mockInteractionsCreate
+        .mockRejectedValueOnce(err429)
+        .mockRejectedValueOnce(err429)
+        .mockRejectedValueOnce(err429)
+        .mockResolvedValueOnce({
+          id: "interaction-fallback-1",
+          outputs: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                summary: "Added lang=en to html element",
+                rationale: ["Resolves WCAG 3.1.1 Language of Page"],
+                patchedHtml,
+              }),
+            },
+          ],
+        });
+
+      const res = await postCompilePatch(
+        jsonRequest("http://localhost:3000/api/compile-patch", {
+          html: "<html><body><main><h1>Test</h1></main></body></html>",
+          turn: 1,
+        })
+      );
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.patchedHtml).toBe(patchedHtml);
+      expect(body.model).toBe("gemini-4-hydrogen");
+      expect(body.unifiedDiff).toContain('lang="en"');
+      expect(mockInteractionsCreate.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  describe("POST /api/screen-reader-tts", () => {
+    it("returns honest unconfigured fallback to web_speech", async () => {
+      const res = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", {
+          text: "Button, unnamed control",
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.configured).toBe(false);
+      expect(body.fallback).toBe("web_speech");
+      expect(mockInteractionsCreate).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when text is missing", async () => {
+      const res = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", {})
+      );
+      expect(res.status).toBe(400);
+    });
+
+    it("returns base64 audio on mocked 200 success", async () => {
+      mockState.configured = true;
+      mockInteractionsCreate.mockResolvedValueOnce({
+        outputs: [
+          {
+            type: "audio",
+            data: "UklGRiQAAABXQVZF",
+            mime_type: "audio/wav",
+          },
+        ],
+      });
+
+      const res = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", {
+          text: "Link, Click here, ambiguous",
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.configured).toBe(true);
+      expect(body.model).toBe("gemini-3.8-flash-tts");
+      expect(body.audioBase64).toBe("UklGRiQAAABXQVZF");
+      expect(body.mimeType).toBe("audio/wav");
+    });
+
+    it("falls back cleanly to web_speech on 429", async () => {
+      mockState.configured = true;
+      mockInteractionsCreate.mockRejectedValueOnce(
+        Object.assign(new Error("Too Many Requests"), { status: 429 })
+      );
+
+      const res = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", {
+          text: "Dialog close control",
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.configured).toBe(true);
+      expect(body.fallback).toBe("web_speech");
+    });
+  });
+});
