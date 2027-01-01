@@ -1,5 +1,7 @@
 # SensePatch — Live Accessibility Compiler
 
+**Live Demo (no login required):** https://sensepatch.lifeaeternus.workers.dev
+
 **SensePatch** is a zero-login, live accessibility compiler that detects both deterministic and semantic WCAG 2.2 AA barriers inside a sandboxed HTML preview, lets you experience them through sensory lenses and a Tab-focus walker, and compiles verified unified `.diff` patches with a closed-loop repair cycle.
 
 ## Why SensePatch Exists
