@@ -1,6 +1,6 @@
 # SensePatch — Live Accessibility Compiler
 
-**Live Demo (no login required):** https://sensepatch.lifeaeternus.workers.dev
+**Live Demo (no login required):** https://sensepatch.arunjagadishsd-843.workers.dev
 
 **SensePatch** is a zero-login, live accessibility compiler that detects both deterministic and semantic WCAG 2.2 AA barriers inside a sandboxed HTML preview, lets you experience them through sensory lenses and a Tab-focus walker, and compiles verified unified `.diff` patches with a closed-loop repair cycle.
 
@@ -102,7 +102,7 @@ npm run deploy:vinext
 Set your server-only `GEMINI_API_KEY` secret in Cloudflare (never commit `.env.local` or `.dev.vars`):
 
 ```powershell
-npx wrangler secret put GEMINI_API_KEY
+npx cf workers secrets update GEMINI_API_KEY --worker sensepatch --type secret_text --text <YOUR_KEY>
 ```
 
 Verify live status via `GET /api/health` (returns `{ "configured": true }` or `{ "configured": false }` without exposing any secret details). `next.config.ts` and `npm run build` also remain intact if you ever want to run or host on Node/Vercel.
