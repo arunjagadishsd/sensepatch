@@ -81,9 +81,13 @@ function parseGateAnswer(
     const rawProb =
       typeof answer.noul === "number"
         ? answer.noul
-        : typeof answer.probability === "number"
-          ? answer.probability
-          : 0.5;
+        : typeof answer.noul === "boolean"
+          ? answer.noul
+            ? 1
+            : 0
+          : typeof answer.probability === "number"
+            ? answer.probability
+            : 0.5;
     const probability = clamp01(rawProb);
     const passed = probability >= 0.5;
     const pct = Math.round(probability * 100);
@@ -102,8 +106,8 @@ function parseGateAnswer(
       passed,
       severity: gate.severity,
       reason: passed
-        ? `Passed (${pct}% compliant${confidence !== null ? `, ${confidence}% conf` : ""})`
-        : `${gate.falseDescription ?? "Semantic violation detected."} (${pct}% compliant)`,
+        ? `Passed (${pct}% compliant${confidence !== null ? `, ${confidence}% confidence` : ""})`
+        : `${gate.falseDescription ?? "Accessibility issue detected."} (${pct}% compliant)`,
     };
   }
 
@@ -132,7 +136,9 @@ function parseGateAnswer(
   const roundedScore = Math.round(clampedScore * 100) / 100;
   const probability = clamp01(clampedScore / 3);
   const passed = clampedScore >= 2;
-  const levelIndex = Math.min(3, Math.max(0, Math.round(clampedScore)));
+  const levelIndex = passed
+    ? Math.min(3, Math.max(2, Math.round(clampedScore)))
+    : Math.min(1, Math.max(0, Math.floor(clampedScore)));
   const legendText =
     gate.scoreCriteria?.[levelIndex] ??
     `Score ${roundedScore.toFixed(1)}/3`;

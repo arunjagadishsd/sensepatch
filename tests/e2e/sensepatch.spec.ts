@@ -4,12 +4,18 @@ test.describe("SensePatch Studio E2E", () => {
   test("loads presets, runs axe-core + focus-trap audit, walks focus, accepts custom HTML, and exports diff", async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     const consoleErrors: string[] = [];
+    const focusPolicyWarnings: string[] = [];
     const pageErrors: string[] = [];
 
     page.on("console", (msg) => {
+      const text = msg.text();
       if (msg.type() === "error") {
-        consoleErrors.push(msg.text());
+        consoleErrors.push(text);
+      }
+      if (/focus-without-user-activation/i.test(text)) {
+        focusPolicyWarnings.push(text);
       }
     });
     page.on("pageerror", (err) => {
@@ -90,6 +96,30 @@ test.describe("SensePatch Studio E2E", () => {
     await page.getByRole("button", { name: /Try Escape/i }).click();
     await expect(banner).toContainText(/Escape blocked!/i, { timeout: 5_000 });
 
+    // 4b. Compile Verified Patch and verify Escape closes popup + restores focus to Review Cutoff Rules
+    await page.getByRole("button", { name: /2\. Compile Verified Patch/i }).click();
+    await expect(
+      page.getByText(/Barriers fixed|Needs human review \(|All automated checks pass/i).first()
+    ).toBeVisible({
+      timeout: 45_000,
+    });
+    await expect(banner).toHaveCount(0, { timeout: 5_000 });
+    await experienceBtn.click();
+    await expect(nextTabBtn).toBeVisible({ timeout: 5_000 });
+    for (let i = 0; i < 12; i += 1) {
+      const text = (await banner.textContent()) ?? "";
+      if (/Review Cutoff Rules/i.test(text)) break;
+      await nextTabBtn.click();
+      await page.waitForTimeout(100);
+    }
+    await expect(banner).toContainText(/Review Cutoff Rules/i);
+    await activateBtn.click();
+    await expect(banner).toContainText(/Inside popup/i, { timeout: 5_000 });
+    await page.getByRole("button", { name: /Try Escape/i }).click();
+    await expect(banner).not.toContainText(/Inside popup/i, { timeout: 5_000 });
+    await expect(banner).not.toContainText(/Escape blocked!/i);
+    await expect(banner).toContainText(/Review Cutoff Rules/i, { timeout: 5_000 });
+
     // 5. Paste Custom HTML modal opens, accepts partial HTML snippet, applies without crashing
     await page.getByRole("button", { name: /Paste Custom HTML/i }).first().click();
     const customTextarea = page.getByRole("dialog").locator("textarea");
@@ -111,8 +141,9 @@ test.describe("SensePatch Studio E2E", () => {
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/\.diff$/i);
 
-    // 7. Zero uncaught console.error / pageerror events
+    // 7. Zero uncaught console.error / pageerror / focus-without-user-activation events
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
+    expect(focusPolicyWarnings).toEqual([]);
   });
 });

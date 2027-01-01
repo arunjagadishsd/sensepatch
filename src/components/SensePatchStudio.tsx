@@ -277,7 +277,7 @@ const PLAIN_ENGLISH_VIOLATION_MAP: Record<
   "html-has-lang": {
     title: "Page language is missing",
     explanation:
-      'Without a language tag (like lang="en"), screen readers may pronounce words using the wrong accent and rules.',
+      "Without a language setting on the page, screen readers may pronounce words using the wrong accent and rules.",
   },
   label: {
     title: "Form field has no clear label",
@@ -287,7 +287,7 @@ const PLAIN_ENGLISH_VIOLATION_MAP: Record<
   "image-alt": {
     title: "Image has no useful description",
     explanation:
-      "People who cannot see the page rely on alt text to understand what informative images show.",
+      "People who cannot see the page rely on a short description to understand what informative images show.",
   },
   "document-title": {
     title: "Page tab title is missing",
@@ -297,17 +297,17 @@ const PLAIN_ENGLISH_VIOLATION_MAP: Record<
   "landmark-one-main": {
     title: "Main content area is not marked",
     explanation:
-      "Wrapping primary content in a <main> tag lets keyboard and screen-reader users jump straight past repeated headers.",
+      "Marking the main content area lets keyboard and screen-reader users jump straight past repeated headers.",
   },
   "page-has-heading-one": {
     title: "Page has no main heading",
     explanation:
-      "Adding one clear <h1> heading gives screen-reader users an instant summary of what the page is about.",
+      "Adding one clear main heading gives screen-reader users an instant summary of what the page is about.",
   },
   region: {
-    title: "Some content sits outside page landmarks",
+    title: "Some content sits outside page sections",
     explanation:
-      "Grouping content inside <header>, <main>, or <footer> helps users skip between sections quickly.",
+      "Grouping content into clear sections like top banner, main content, and page bottom helps users skip around quickly.",
   },
   "link-name": {
     title: "Link has no descriptive name",
@@ -317,12 +317,12 @@ const PLAIN_ENGLISH_VIOLATION_MAP: Record<
   "label-content-name-mismatch": {
     title: "Visible label does not match spoken name",
     explanation:
-      "Voice-control users speak the visible text to click a button, so its hidden label should include those visible words.",
+      "Voice-control users speak the visible text to click a button, so its spoken label should include those visible words.",
   },
   "heading-order": {
     title: "Heading levels skip a step",
     explanation:
-      "Jumping heading levels (like h1 straight to h3) makes the page outline harder to navigate with a screen reader.",
+      "Jumping from a main heading straight to a tiny sub-heading makes the page outline harder to navigate with a screen reader.",
   },
   "nested-interactive": {
     title: "Interactive controls are nested inside each other",
@@ -330,24 +330,24 @@ const PLAIN_ENGLISH_VIOLATION_MAP: Record<
       "Putting a button or link inside another clickable control confuses keyboard navigation and screen readers.",
   },
   "duplicate-id": {
-    title: "Duplicate element IDs on page",
+    title: "Two elements share the same internal name",
     explanation:
-      "Repeated IDs break label links and screen-reader announcements pointing to those elements.",
+      "Repeated internal names break form labels and screen-reader announcements pointing to those items.",
   },
   "aria-valid-attr": {
-    title: "Invalid accessibility attribute",
+    title: "Invalid accessibility label",
     explanation:
-      "A misspelled or unsupported ARIA attribute is ignored by screen readers.",
+      "A misspelled or unsupported accessibility label is ignored by screen readers.",
   },
   "aria-allowed-attr": {
-    title: "Unsupported accessibility attribute for this role",
+    title: "Unsupported accessibility setting for this item",
     explanation:
-      "This accessibility attribute does not apply to this kind of element and may confuse assistive tools.",
+      "This accessibility setting does not apply to this kind of element and may confuse assistive tools.",
   },
   "aria-required-attr": {
-    title: "Missing required accessibility attribute",
+    title: "Missing required accessibility setting",
     explanation:
-      "This interactive role needs an extra attribute so screen readers can announce its current state.",
+      "This control needs an extra label so screen readers can announce its current state.",
   },
   "scrollable-region-focusable": {
     title: "Scrollable box cannot be scrolled by keyboard",
@@ -461,6 +461,39 @@ function formatPlainEnglishRemainingIssue(issue: string): string {
   return axeId.replace(/-/g, " ");
 }
 
+function stripTechnicalJargon(text: string): string {
+  if (!text) return text;
+  let out = text
+    .replace(/\blang\s*=\s*["'][a-z-]+["']/gi, "page language")
+    .replace(/\baria-hidden\s*=\s*["']true["']/gi, "hidden from screen readers")
+    .replace(/\baria-labelledby\b/gi, "linked heading")
+    .replace(/\baria-describedby\b/gi, "linked description")
+    .replace(/\baria-label\b/gi, "spoken label")
+    .replace(/\btabindex\s*=\s*["']-1["']/gi, "non-focusable setting")
+    .replace(/<header>/gi, "top banner")
+    .replace(/<\/header>/gi, "")
+    .replace(/<main>/gi, "main content area")
+    .replace(/<\/main>/gi, "")
+    .replace(/<footer>/gi, "page footer")
+    .replace(/<\/footer>/gi, "")
+    .replace(/<h1>/gi, "main heading")
+    .replace(/<\/h1>/gi, "")
+    .replace(/\binline\s+svg\b/gi, "icon graphic")
+    .replace(/\baxe-core\b/gi, "automated checker");
+
+  // Replace known hyphenated axe rule IDs in plain-English prose
+  for (const id of Object.keys(PLAIN_ENGLISH_VIOLATION_MAP)) {
+    if (id.includes("-") && out.toLowerCase().includes(id)) {
+      const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(
+        new RegExp(`\\b${escaped}\\b`, "gi"),
+        PLAIN_ENGLISH_VIOLATION_MAP[id].title.toLowerCase()
+      );
+    }
+  }
+  return out.replace(/\s{2,}/g, " ").trim();
+}
+
 function formatPlainEnglishReviewTarget(target: string): string {
   const t = target.trim();
   if (!t) return "Updated wording";
@@ -491,7 +524,25 @@ function formatPlainEnglishReviewTarget(target: string): string {
     return "Link text";
   }
   if (/^label\[/i.test(t)) return "Form field label";
-  return t;
+  if (/^input\b/i.test(t)) return "Form field";
+  if (/^select\b/i.test(t)) return "Dropdown menu";
+  if (/^textarea\b/i.test(t)) return "Text box";
+  if (/^svg\b/i.test(t)) return "Icon graphic";
+  if (/^html\b/i.test(t)) return "Page settings";
+  if (/^[#.]|\[|\]|>|:nth-of-type|:first-child|:last-child/.test(t)) {
+    const cleaned = t
+      .replace(/^[^a-zA-Z]+/, "")
+      .replace(/\[.*?\]/g, "")
+      .replace(/:\S+/g, "")
+      .replace(/>/g, " ")
+      .replace(/[-_#.,]+/g, " ")
+      .trim();
+    if (!cleaned || /^(div|span|section|main|header|footer|p|a|li|ul)$/i.test(cleaned)) {
+      return "Page element";
+    }
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  }
+  return stripTechnicalJargon(t);
 }
 
 export function SensePatchStudio() {
@@ -530,10 +581,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 } {
   return (
     PLAIN_ENGLISH_VIOLATION_MAP[v.id] ?? {
-      title: v.help || v.id,
-      explanation:
+      title: stripTechnicalJargon(v.help || v.id.replace(/-/g, " ")),
+      explanation: stripTechnicalJargon(
         v.description ||
-        "This element creates a barrier for assistive technologies or keyboard users.",
+          "This element creates a barrier for assistive technologies or keyboard users."
+      ),
     }
   );
 }
@@ -599,6 +651,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const lastSemanticHashRef = useRef<string>("");
   const currentHtmlRef = useRef<string>(currentHtml);
   const activePresetIdRef = useRef<PresetId>(activePresetId);
+  const audioMutedRef = useRef<boolean>(audioMuted);
+  const isExperiencingRef = useRef<boolean>(isExperiencing);
+  const ttsRequestIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    audioMutedRef.current = audioMuted;
+  }, [audioMuted]);
+
+  useEffect(() => {
+    isExperiencingRef.current = isExperiencing;
+  }, [isExperiencing]);
 
   useEffect(() => {
     currentHtmlRef.current = currentHtml;
@@ -808,10 +871,22 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     [apiConfigured]
   );
 
+  const stopActiveSpeech = useCallback(() => {
+    ttsRequestIdRef.current += 1;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
   // Speak a screen-reader announcement via /api/screen-reader-tts with instant Web Speech fallback
   const speakAnnouncement = useCallback(
     async (text: string) => {
-      if (!text.trim() || audioMuted) return;
+      if (!text.trim() || audioMutedRef.current) return;
+      const requestId = ++ttsRequestIdRef.current;
       if (apiConfigured === false) {
         setTtsStatus("web-speech");
         speakWithWebSpeech(text);
@@ -824,12 +899,18 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text }),
         });
+        if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
+          return;
+        }
         if (!res.ok) {
           setTtsStatus("web-speech");
           speakWithWebSpeech(text);
           return;
         }
         const data = (await res.json()) as ScreenReaderTtsResponse;
+        if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
+          return;
+        }
         if (data.audioBase64 && data.mimeType) {
           setTtsStatus("gemini");
           setLastTtsModel(data.model ?? "gemini-3.8-flash-tts");
@@ -842,7 +923,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             data.mimeType,
             audioRef
           );
-          if (!played) {
+          if (
+            !played &&
+            !audioMutedRef.current &&
+            requestId === ttsRequestIdRef.current
+          ) {
             setTtsStatus("web-speech");
             speakWithWebSpeech(text);
           }
@@ -851,11 +936,13 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           speakWithWebSpeech(text);
         }
       } catch {
-        setTtsStatus("web-speech");
-        speakWithWebSpeech(text);
+        if (!audioMutedRef.current && requestId === ttsRequestIdRef.current) {
+          setTtsStatus("web-speech");
+          speakWithWebSpeech(text);
+        }
       }
     },
-    [apiConfigured, audioMuted]
+    [apiConfigured]
   );
 
   // Post messages to sandboxed iframe safely
@@ -864,6 +951,28 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     if (!win) return;
     win.postMessage(message, "*");
   }, []);
+
+  // Cleanly reset active walker, overlays, banner, and speech state
+  const resetWalkerState = useCallback(
+    (options?: { resetLensToDefault?: boolean }) => {
+      isExperiencingRef.current = false;
+      setIsExperiencing(false);
+      setFocusStep(null);
+      setSelectedSelector(null);
+      stopActiveSpeech();
+      postToIframe({ type: "RESET_HARNESS" });
+      if (options?.resetLensToDefault) {
+        setVisionLens((prev) => {
+          if (prev === "blind-keyboard") {
+            postToIframe({ type: "SET_VISION_FILTER", mode: "default" });
+            return "default";
+          }
+          return prev;
+        });
+      }
+    },
+    [postToIframe, stopActiveSpeech]
+  );
 
   // Listen for AUDIT_RESULT and FOCUS_STEP from sandboxed iframe
   useEffect(() => {
@@ -901,6 +1010,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           postToIframe({ type: "SET_VISION_FILTER", mode: visionLens });
         }
       } else if (data.type === "FOCUS_STEP" && data.payload) {
+        if (!isExperiencingRef.current) {
+          return;
+        }
         const step = data.payload as FocusStepPayload;
         setFocusStep(step);
         const spokenParts: string[] = [];
@@ -933,20 +1045,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setVisionLens(mode);
     postToIframe({ type: "SET_VISION_FILTER", mode });
     if (mode === "blind-keyboard" && !isExperiencing && axeStatus === "ready") {
+      isExperiencingRef.current = true;
       setIsExperiencing(true);
       postToIframe({ type: "WALK_FOCUS", index: 0 });
     } else if (mode === "default" && isExperiencing) {
-      setIsExperiencing(false);
-      setFocusStep(null);
-      setSelectedSelector(null);
-      postToIframe({ type: "CLEAR_HIGHLIGHT" });
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      resetWalkerState();
     }
   };
 
@@ -954,6 +1057,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const handleSelectPreset = (presetId: Exclude<PresetId, "custom">) => {
     const preset = getPresetById(presetId);
     if (!preset) return;
+    resetWalkerState();
     setActivePresetId(presetId);
     setOriginalHtml(preset.html);
     setCurrentHtml(preset.html);
@@ -961,15 +1065,13 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setPatchTurns([]);
     setSemanticResult(null);
     setCompileStatusMessage(null);
-    setFocusStep(null);
-    setIsExperiencing(false);
-    setSelectedSelector(null);
     lastSemanticHashRef.current = "";
     setVisionLens("default");
   };
 
   const handleResetPreset = () => {
     if (activePresetId === "custom") {
+      resetWalkerState({ resetLensToDefault: true });
       setCurrentHtml(originalHtml);
       setSourceDraft(originalHtml);
       setPatchTurns([]);
@@ -983,6 +1085,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const handleApplyCustomHtml = () => {
     const trimmed = customHtmlInput.trim();
     if (!trimmed) return;
+    resetWalkerState({ resetLensToDefault: true });
     setActivePresetId("custom");
     setOriginalHtml(trimmed);
     setCurrentHtml(trimmed);
@@ -990,9 +1093,6 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setPatchTurns([]);
     setSemanticResult(null);
     setCompileStatusMessage(null);
-    setFocusStep(null);
-    setIsExperiencing(false);
-    setSelectedSelector(null);
     lastSemanticHashRef.current = "";
     setShowCustomModal(false);
     setActiveTab("findings");
@@ -1063,6 +1163,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const handleExperienceBarrier = (e?: React.MouseEvent<HTMLButtonElement>) => {
     e?.currentTarget.blur();
     if (!isExperiencing) {
+      isExperiencingRef.current = true;
       setIsExperiencing(true);
       setVisionLens("blind-keyboard");
       postToIframe({ type: "SET_VISION_FILTER", mode: "blind-keyboard" });
@@ -1083,19 +1184,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   };
 
   const handleStopExperience = () => {
-    setIsExperiencing(false);
-    setFocusStep(null);
-    setSelectedSelector(null);
+    resetWalkerState();
     setVisionLens("default");
     postToIframe({ type: "SET_VISION_FILTER", mode: "default" });
-    postToIframe({ type: "CLEAR_HIGHLIGHT" });
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
   };
 
   // Wait for next real AUDIT_RESULT from iframe after hot-reloading patched HTML
@@ -1209,6 +1300,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
         // Hot-reload patched HTML into the sandboxed iframe and await REAL re-audit
         workingHtml = turnData.patchedHtml;
+        resetWalkerState({ resetLensToDefault: true });
         const auditPromise = waitForNextAuditResult(6500);
         setCurrentHtml(workingHtml);
         setSourceDraft(workingHtml);
@@ -1378,9 +1470,6 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
   const violationsCount = auditResult?.violations.length ?? 0;
   const focusTrapsCount = auditResult?.focusTraps.length ?? 0;
-  const failingGatesCount = semanticResult?.configured
-    ? semanticResult.failingGateIds.length
-    : null;
   const passesCount = auditResult?.passesCount ?? 0;
   const latestTurn = patchTurns[patchTurns.length - 1];
   const pendingReviewCount = countNeedsHumanReview(
@@ -1394,10 +1483,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const totalGatesCount = semanticResult?.configured
     ? semanticResult.gates.length
     : 0;
-  const passedGatesCount =
-    semanticResult?.configured && failingGatesCount !== null
-      ? Math.max(0, totalGatesCount - failingGatesCount)
-      : null;
+  const passedGatesCount = semanticResult?.configured
+    ? semanticResult.gates.filter((g) => g.passed).length
+    : null;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#09090b] text-zinc-100">
@@ -1691,8 +1779,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="hidden xl:inline">{lens.label}</span>
-                    <span className="xl:hidden">{lens.shortLabel}</span>
+                    <span className="hidden 2xl:inline">{lens.label}</span>
+                    <span className="2xl:hidden">{lens.shortLabel}</span>
                   </button>
                 );
               })}
@@ -1705,18 +1793,10 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 aria-pressed={!audioMuted}
                 onClick={() => {
                   const nextMuted = !audioMuted;
+                  audioMutedRef.current = nextMuted;
                   setAudioMuted(nextMuted);
                   if (nextMuted) {
-                    if (audioRef.current) {
-                      audioRef.current.pause();
-                      audioRef.current = null;
-                    }
-                    if (
-                      typeof window !== "undefined" &&
-                      "speechSynthesis" in window
-                    ) {
-                      window.speechSynthesis.cancel();
-                    }
+                    stopActiveSpeech();
                   } else if (focusStep?.node?.announcement) {
                     void speakAnnouncement(focusStep.node.announcement);
                   }
@@ -1912,18 +1992,23 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-[#111113] text-zinc-300">
                   <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
                   <span className="font-mono text-xs">
-                    Loading local accessibility engine...
+                    {showTechnicalDetails
+                      ? "Loading local accessibility engine..."
+                      : "Loading accessibility checker..."}
                   </span>
                 </div>
               ) : axeStatus === "error" ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-[#111113] p-6 text-center text-rose-300">
                   <ShieldAlert className="h-6 w-6" />
                   <p className="text-sm font-medium">
-                    Failed to load local /axe.min.js
+                    {showTechnicalDetails
+                      ? "Failed to load local /axe.min.js"
+                      : "Could not load the accessibility checker"}
                   </p>
                   <p className="max-w-xs text-xs text-zinc-300">
-                    Ensure axe.min.js is present in public/ and reload the
-                    studio.
+                    {showTechnicalDetails
+                      ? "Ensure axe.min.js is present in public/ and reload the studio."
+                      : "Please reload the page to try again."}
                   </p>
                 </div>
               ) : (
@@ -2020,11 +2105,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 <span className="font-semibold text-amber-300">
                   Local Mode:
                 </span>{" "}
-                No <code className="font-mono text-xs">GEMINI_API_KEY</code>{" "}
-                configured on the server. Deterministic{" "}
-                <span className="font-medium">axe-core</span> auditing, modal
-                focus-trap probing, and Web Speech barrier playback remain 100%
-                live.
+                {showTechnicalDetails ? (
+                  <>
+                    No <code className="font-mono text-xs">GEMINI_API_KEY</code>{" "}
+                    configured on the server. Deterministic{" "}
+                    <span className="font-medium">axe-core</span> auditing, modal
+                    focus-trap probing, and Web Speech barrier playback remain
+                    100% live.
+                  </>
+                ) : (
+                  "AI review is turned off on this server. Automated checks, keyboard trap checks, and voice narration still run live in your browser."
+                )}
               </p>
             </div>
           )}
@@ -2147,10 +2238,14 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                             <span className="font-medium text-zinc-300">
                               Model claimed:{" "}
                             </span>
-                            {turn.summary}
+                            {showTechnicalDetails
+                              ? turn.summary
+                              : stripTechnicalJargon(turn.summary)}
                           </>
-                        ) : (
+                        ) : showTechnicalDetails ? (
                           turn.summary
+                        ) : (
+                          stripTechnicalJargon(turn.summary)
                         )}
                       </p>
                       {turn.status === "needs_repair" &&
@@ -2204,8 +2299,16 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                               : formatPlainEnglishReviewTarget(item.target)}
                             :
                           </span>{" "}
-                          {item.suggestion}{" "}
-                          <span className="text-zinc-300">({item.reason})</span>
+                          {showTechnicalDetails
+                            ? item.suggestion
+                            : stripTechnicalJargon(item.suggestion)}{" "}
+                          <span className="text-zinc-300">
+                            (
+                            {showTechnicalDetails
+                              ? item.reason
+                              : stripTechnicalJargon(item.reason)}
+                            )
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -2231,7 +2334,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           <div
             role="tablist"
             aria-label="Audit workspace views"
-            className="flex shrink-0 items-center border-b border-zinc-800 bg-[#111113] px-2"
+            className="flex shrink-0 items-center overflow-x-auto border-b border-zinc-800 bg-[#111113] px-2"
           >
             {(
               [
@@ -2258,7 +2361,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   type="button"
                   aria-selected={active}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 text-xs font-medium transition-colors ${
                     active
                       ? "border-emerald-400 text-zinc-100"
                       : "border-transparent text-zinc-400 hover:text-zinc-200"
@@ -2297,7 +2400,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-zinc-800/80 bg-[#111113] py-12 text-zinc-400">
                     <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
                     <span className="font-mono text-xs">
-                      Running deterministic audit inside sandbox...
+                      {showTechnicalDetails
+                        ? "Running deterministic audit inside sandbox..."
+                        : "Checking this page for barriers..."}
                     </span>
                   </div>
                 ) : (
@@ -2601,7 +2706,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                                     <p className="mt-1 pl-6 text-[13px] leading-relaxed text-zinc-200">
                                       {showTechnicalDetails
                                         ? gate.reason
-                                        : formatPlainEnglishGateReason(gate.reason)}
+                                        : stripTechnicalJargon(
+                                            formatPlainEnglishGateReason(
+                                              gate.reason
+                                            )
+                                          )}
                                     </p>
                                   )}
                                 </div>
@@ -2620,7 +2729,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               <div className="flex h-full flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs text-zinc-300">
-                    Editable source (400ms debounced live re-audit)
+                    {showTechnicalDetails
+                      ? "Editable source (400ms debounced live re-audit)"
+                      : "Editable source (updates checks automatically as you type)"}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -2785,7 +2896,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 </div>
                 <pre className="min-h-[300px] flex-1 overflow-auto rounded-lg border border-zinc-800 bg-[#111113] p-3 font-mono text-xs leading-relaxed text-zinc-200 whitespace-pre-wrap">
                   {auditResult?.compactA11yTree ||
-                    "Waiting for deterministic audit to serialize compact tree..."}
+                    (showTechnicalDetails
+                      ? "Waiting for deterministic audit to serialize compact tree..."
+                      : "Waiting for page scan to build the accessibility tree...")}
                 </pre>
               </div>
             )}
@@ -2793,12 +2906,15 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         </section>
       </main>
 
-      {/* Paste Custom HTML Modal */}
+      {/* Integrations Modal (Extension · CLI · MCP) */}
       {showSurfacesModal && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="surfaces-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowSurfacesModal(false);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         >
           <div className="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111113] shadow-2xl">
@@ -2959,6 +3075,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           role="dialog"
           aria-modal="true"
           aria-labelledby="custom-html-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowCustomModal(false);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         >
           <div className="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111113] shadow-2xl">
@@ -2983,9 +3102,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 htmlFor="custom-html-textarea"
                 className="mb-2 block text-xs text-zinc-400"
               >
-                Paste a full HTML document or snippet. SensePatch audits it
-                inside a sandboxed iframe using local axe-core and focus-trap
-                probing.
+                {showTechnicalDetails
+                  ? "Paste a full HTML document or snippet. SensePatch audits it inside a sandboxed iframe using local axe-core and focus-trap probing."
+                  : "Paste a full HTML page or snippet. SensePatch checks it safely in an isolated preview for code issues, contrast, and keyboard traps."}
               </label>
               <textarea
                 id="custom-html-textarea"
@@ -2993,7 +3112,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 onChange={(e) => setCustomHtmlInput(e.target.value)}
                 placeholder="<html><body><button><svg>...</svg></button></body></html>"
                 spellCheck={false}
-                className="h-64 w-full resize-none rounded-lg border border-zinc-800 bg-[#09090b] p-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500/50 focus:outline-none"
+                className="h-64 w-full resize-none rounded-lg border border-zinc-800 bg-[#09090b] p-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500/50 focus:outline-none"
               />
             </div>
             <div className="flex items-center justify-end gap-2 border-t border-zinc-800 bg-[#09090b] px-4 py-3">

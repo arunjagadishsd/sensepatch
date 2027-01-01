@@ -131,8 +131,10 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
     "- NEVER invent business policies, deadlines, consequences (e.g. '30-day delay', 'no data is lost'), bill locations, new JS functions (e.g. go()), or descriptions of unseen/broken images.",
     "- If an image's content cannot be read from the HTML/SVG itself, set alt=\"[Needs human review: describe image]\" and add an entry to needsHumanReview.",
     "- If any link text, heading, status label, image alt text, form label, or button label wording had to be inferred or added rather than copied verbatim from the source HTML, record it in needsHumanReview so a human author can confirm it.",
-    "- Every wording change or addition — including replaced vague links ('Click here', 'Read more'), added form labels, added image alt text, added icon button labels, and added status words next to color dots (e.g. 'Passed', 'Not passed', 'Open', 'Detour', 'Available', 'Full') — MUST have an entry in needsHumanReview.",
-    "- In needsHumanReview, use plain-English target names (e.g. 'Guidelines link', 'Proof of address link', 'Account number field', 'Status labels', 'Print button'), NOT CSS selectors like a[href='#guidelines'] or label[for='acct-number'].",
+    "- Every wording change or addition — including replaced vague links ('Click here', 'Read more'), added form labels, added image alt text, added icon button labels, added headings, and added status words next to color dots (e.g. 'Passed', 'Not passed', 'Open', 'Detour', 'Available', 'Full') — MUST have an entry in needsHumanReview.",
+    "- When replacing vague link text ('Click here', 'Read more', 'Learn more'), read the surrounding sentence and avoid duplicating the preceding phrase (e.g. never produce \"Need proof of address examples? Review proof of address examples before uploading your bill.\" — prefer natural phrasing like \"Need proof of address examples? View sample documents before uploading your bill.\").",
+    "- In summary, rationale, and needsHumanReview (target, suggestion, reason), write plain English for non-technical readers. Do NOT include code jargon such as lang=\"en\", aria-label, aria-hidden, <main>, <h1>, <header>, <footer>, inline SVG, raw CSS selectors (e.g. a[href='#guidelines'] or label[for='acct-number']), or hyphenated axe rule IDs (e.g. page-has-heading-one, color-contrast, link-name, button-name, image-alt).",
+    "- Use plain-English target names in needsHumanReview (e.g. 'Guidelines link', 'Proof of address link', 'Account number field', 'Status labels', 'Print button') and explain clearly why a human editor should confirm the wording or status.",
     "- Only add a new <h1>[Needs human review: add page heading]</h1> when page-has-heading-one is reported and the source HTML has no existing heading/title text to reuse.",
     "- Never add unnecessary forms, deadlines, or extra boilerplate links that were not in the source HTML.",
     "",
@@ -163,7 +165,7 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
     "```",
     "",
     "Respond ONLY with a valid JSON object matching this exact schema (no markdown commentary outside JSON):",
-    `{"summary":"concise 1-sentence summary of structural fixes","rationale":["bullet 1"],"needsHumanReview":[{"target":"element or attr","suggestion":"inferred text","reason":"why human confirmation is needed"}],"patchedHtml":"full repaired HTML string"}`,
+    `{"summary":"concise 1-sentence plain-English summary with no HTML tags, attributes, selectors, or rule IDs","rationale":["plain-English explanation"],"needsHumanReview":[{"target":"plain-English element name","suggestion":"inferred text","reason":"plain-English reason human confirmation is needed"}],"patchedHtml":"full repaired HTML string"}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -281,12 +283,116 @@ function slugToPlainLabel(href: string): string {
   return `${clean.charAt(0).toUpperCase()}${clean.slice(1)} link`;
 }
 
+const AXE_RULE_PLAIN_NAMES: Record<string, string> = {
+  "html-has-lang": "page language",
+  "html-lang-valid": "page language",
+  "document-title": "page title",
+  "page-has-heading-one": "main page heading",
+  "heading-order": "heading order",
+  "landmark-one-main": "main content region",
+  "landmark-no-duplicate-banner": "page header region",
+  "landmark-no-duplicate-contentinfo": "page footer region",
+  "landmark-unique": "region labels",
+  "region": "page sections",
+  "color-contrast": "text contrast",
+  "link-name": "link labels",
+  "button-name": "button labels",
+  "image-alt": "image descriptions",
+  "input-button-name": "button labels",
+  "label-title-only": "field labels",
+  "aria-required-attr": "accessibility details",
+  "aria-valid-attr": "accessibility details",
+  "aria-valid-attr-value": "accessibility details",
+  "aria-hidden-focus": "hidden focusable elements",
+  "svg-img-alt": "graphic descriptions",
+  "tabindex": "keyboard tab order",
+  "meta-viewport": "mobile zoom",
+  "nested-interactive": "nested controls",
+  "duplicate-id": "duplicate element IDs",
+  "duplicate-id-active": "duplicate element IDs",
+  "duplicate-id-aria": "duplicate element IDs",
+  "form-field-multiple-labels": "duplicate field labels",
+  "select-name": "dropdown label",
+  "frame-title": "embedded frame label",
+};
+
+const HTML_TAG_PLAIN_NAMES: Record<string, string> = {
+  html: "page",
+  main: "main content area",
+  header: "page header",
+  footer: "page footer",
+  nav: "navigation area",
+  section: "section",
+  article: "article",
+  aside: "sidebar",
+  h1: "main heading",
+  h2: "subheading",
+  h3: "section heading",
+  h4: "heading",
+  h5: "heading",
+  h6: "heading",
+  button: "button",
+  a: "link",
+  img: "image",
+  svg: "graphic",
+  label: "field label",
+  input: "input field",
+  title: "page title",
+  dialog: "popup dialog",
+};
+
+function sanitizePlainEnglish(text: string): string {
+  let out = text;
+
+  // Replace common attribute assignments and names.
+  out = out.replace(/\blang\s*=\s*["']?en["']?/gi, "page language set to English");
+  out = out.replace(/\bhtml-has-lang\b/gi, "page language");
+  out = out.replace(/\baria-hidden\s*=\s*["']?true["']?/gi, "hidden from screen readers");
+  out = out.replace(/\baria-label\s*=\s*["']([^"']+)["']/gi, 'label "$1"');
+  out = out.replace(/\baria-label\b/gi, "accessible label");
+  out = out.replace(/\baria-labelledby\b/gi, "accessible label");
+  out = out.replace(/\baria-describedby\b/gi, "helper description");
+  out = out.replace(/\baria-live\b/gi, "live announcement");
+  out = out.replace(/\baria-hidden\b/gi, "hidden from screen readers");
+  out = out.replace(/\btype\s*=\s*["']button["']/gi, "button");
+  out = out.replace(/\brole\s*=\s*["']([^"']+)["']/gi, "$1 role");
+  out = out.replace(/\binline\s+SVGs?\b/gi, "decorative graphics");
+
+  // Replace raw CSS attribute selectors like a[href='#guidelines'] or label[for='acct-number'].
+  out = out.replace(
+    /\b([a-z0-9-]+)\[([a-z-]+)\s*=\s*["']?#?([^"'\]]+)["']?\]/gi,
+    (_m, tag: string, _attr: string, val: string) => {
+      const cleanVal = val.replace(/[-_]+/g, " ").trim();
+      const plainTag = HTML_TAG_PLAIN_NAMES[tag.toLowerCase()] ?? tag.toLowerCase();
+      return `${cleanVal} ${plainTag}`;
+    },
+  );
+
+  // Replace raw HTML tags like <main>, <h1>, <header>, <footer>.
+  out = out.replace(/<\/?([a-z][a-z0-9]*)\b[^>]*>/gi, (_m, tag: string) => {
+    const key = tag.toLowerCase();
+    return HTML_TAG_PLAIN_NAMES[key] ?? key;
+  });
+
+  // Replace known hyphenated axe rule IDs with plain-English phrases.
+  for (const [ruleId, plain] of Object.entries(AXE_RULE_PLAIN_NAMES)) {
+    const re = new RegExp(`\\b${ruleId}\\b`, "gi");
+    out = out.replace(re, plain);
+  }
+
+  return out.replace(/\s{2,}/g, " ").trim();
+}
+
 function ensureWordingChangesReviewed(
   originalHtml: string,
   patchedHtml: string,
   items: z.infer<typeof PatchOutputSchema>["needsHumanReview"],
 ): z.infer<typeof PatchOutputSchema>["needsHumanReview"] {
-  const result = [...items];
+  const result = items.map((item) => ({
+    target: sanitizePlainEnglish(item.target),
+    suggestion: sanitizePlainEnglish(item.suggestion),
+    reason: sanitizePlainEnglish(item.reason),
+  }));
   const combinedText = result
     .map((item) => `${item.target} ${item.suggestion} ${item.reason}`.toLowerCase())
     .join(" ");
@@ -497,8 +603,8 @@ export async function POST(
       fallbackTier: cascade.fallbackTier,
       latencyMs,
       outputTokens,
-      summary: patchOutput.summary,
-      rationale: patchOutput.rationale,
+      summary: sanitizePlainEnglish(patchOutput.summary),
+      rationale: patchOutput.rationale.map(sanitizePlainEnglish),
       needsHumanReview,
       patchedHtml: patchOutput.patchedHtml,
       unifiedDiff,

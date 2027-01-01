@@ -16,7 +16,8 @@ export type HarnessInboundMessage =
     }
   | { type: "ACTIVATE_CURRENT" }
   | { type: "SEND_ESCAPE" }
-  | { type: "SET_VISION_FILTER"; mode: VisionLensMode };
+  | { type: "SET_VISION_FILTER"; mode: VisionLensMode }
+  | { type: "RESET_HARNESS" };
 
 export type HarnessOutboundMessage =
   | { type: "AUDIT_RESULT"; payload: DeterministicAuditResult }
@@ -73,17 +74,27 @@ const HARNESS_OVERLAY_STYLE = `
     box-shadow: 0 6px 18px rgba(15, 23, 42, 0.35);
     display: none;
   }
+  [data-sensepatch-overlay="highlight-box"][data-spotlight="true"] {
+    background: transparent;
+    border: 3px solid #38bdf8;
+    box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.45), 0 0 22px rgba(56, 189, 248, 0.55), 0 0 0 9999px rgba(2, 6, 23, 0.72);
+    animation: spSpotlightPulse 1.6s ease-in-out infinite;
+  }
   [data-sensepatch-overlay="blind-backdrop"] {
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: 2147483644;
-    background: rgba(2, 6, 23, 0.86);
+    background: rgba(2, 6, 23, 0.72);
     display: none;
   }
   @keyframes spPulse {
     0%, 100% { box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35), 0 0 18px rgba(37, 99, 235, 0.35); }
     50% { box-shadow: 0 0 0 7px rgba(59, 130, 246, 0.18), 0 0 28px rgba(37, 99, 235, 0.55); }
+  }
+  @keyframes spSpotlightPulse {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.55), 0 0 18px rgba(56, 189, 248, 0.45), 0 0 0 9999px rgba(2, 6, 23, 0.72); }
+    50% { box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.3), 0 0 26px rgba(56, 189, 248, 0.7), 0 0 0 9999px rgba(2, 6, 23, 0.72); }
   }
 </style>
 `;
@@ -120,9 +131,68 @@ const HARNESS_RUNTIME_SCRIPT = `
   var cachedFocusNodes = [];
   var currentFocusIndex = -1;
   var lastWalkModal = null;
+  var modalTriggerEl = null;
+  var modalTriggerSelector = "";
+  var modalTriggerIndex = -1;
+  var pendingClickTriggerEl = null;
   var activeVisionMode = "default";
   var activeHighlightEl = null;
+  var highlightTimer = null;
+  var actionTimer = null;
   var isProbing = false;
+
+  function clearPendingTimers() {
+    if (highlightTimer !== null) {
+      clearTimeout(highlightTimer);
+      highlightTimer = null;
+    }
+    if (actionTimer !== null) {
+      clearTimeout(actionTimer);
+      actionTimer = null;
+    }
+  }
+
+  function saveModalTrigger(el, selector, index) {
+    var safeEl = el && !isOverlayNode(el) ? el : null;
+    modalTriggerEl = safeEl;
+    modalTriggerSelector = selector || (safeEl ? buildSelector(safeEl) : "");
+    modalTriggerIndex = typeof index === "number" ? index : -1;
+  }
+
+  function clearModalTrigger() {
+    modalTriggerEl = null;
+    modalTriggerSelector = "";
+    modalTriggerIndex = -1;
+    pendingClickTriggerEl = null;
+  }
+
+  function resolveRestoreIndex(pageNodes) {
+    if (!Array.isArray(pageNodes) || pageNodes.length === 0) return -1;
+    if (modalTriggerSelector) {
+      for (var i = 0; i < pageNodes.length; i++) {
+        if (pageNodes[i].selector === modalTriggerSelector) {
+          return i;
+        }
+      }
+    }
+    if (modalTriggerEl && (!document.contains || document.contains(modalTriggerEl))) {
+      var liveSelector = buildSelector(modalTriggerEl);
+      for (var j = 0; j < pageNodes.length; j++) {
+        if (liveSelector && pageNodes[j].selector === liveSelector) {
+          return j;
+        }
+        try {
+          if (document.querySelector(pageNodes[j].selector) === modalTriggerEl) {
+            return j;
+          }
+        } catch (err) {}
+      }
+    }
+    if (modalTriggerIndex >= 0 && modalTriggerIndex < pageNodes.length) {
+      return modalTriggerIndex;
+    }
+    return 0;
+  }
 
   function withSuppressedFocus(fn) {
     var origFocus = HTMLElement.prototype.focus;
@@ -620,8 +690,15 @@ const HARNESS_RUNTIME_SCRIPT = `
     ensureOverlayNodes();
     if (!el) {
       boxEl.style.display = "none";
+      boxEl.removeAttribute("data-spotlight");
       badgeEl.style.display = "none";
+      badgeEl.textContent = "";
       activeHighlightEl = null;
+      if (activeVisionMode === "blind-keyboard") {
+        blindBackdropEl.style.display = "block";
+      } else {
+        blindBackdropEl.style.display = "none";
+      }
       return;
     }
     activeHighlightEl = el;
@@ -632,6 +709,14 @@ const HARNESS_RUNTIME_SCRIPT = `
     boxEl.style.left = Math.max(0, rect.left - pad) + "px";
     boxEl.style.width = rect.width + pad * 2 + "px";
     boxEl.style.height = rect.height + pad * 2 + "px";
+
+    if (activeVisionMode === "blind-keyboard") {
+      boxEl.setAttribute("data-spotlight", "true");
+      blindBackdropEl.style.display = "none";
+    } else {
+      boxEl.removeAttribute("data-spotlight");
+      blindBackdropEl.style.display = "none";
+    }
 
     if (labelText) {
       var maxBadgeW = Math.max(140, Math.min(280, window.innerWidth - 16));
@@ -651,6 +736,7 @@ const HARNESS_RUNTIME_SCRIPT = `
       badgeEl.style.left = badgeLeft + "px";
     } else {
       badgeEl.style.display = "none";
+      badgeEl.textContent = "";
     }
   }
 
@@ -662,19 +748,48 @@ const HARNESS_RUNTIME_SCRIPT = `
 
     if (activeVisionMode === "deuteranopia") {
       body.style.filter = "url(#sensepatch-deuteranopia-filter)";
+      boxEl.removeAttribute("data-spotlight");
       blindBackdropEl.style.display = "none";
     } else if (activeVisionMode === "low-vision") {
       body.style.filter = "blur(2.2px) contrast(0.72) brightness(1.06)";
+      boxEl.removeAttribute("data-spotlight");
       blindBackdropEl.style.display = "none";
     } else if (activeVisionMode === "blind-keyboard") {
       body.style.filter = "none";
-      blindBackdropEl.style.display = "block";
       if (activeHighlightEl) {
         showHighlight(activeHighlightEl, badgeEl.textContent || "");
+      } else {
+        boxEl.removeAttribute("data-spotlight");
+        blindBackdropEl.style.display = "block";
       }
     } else {
       body.style.filter = "none";
+      boxEl.removeAttribute("data-spotlight");
       blindBackdropEl.style.display = "none";
+    }
+  }
+
+  function resetHarnessState() {
+    clearPendingTimers();
+    cachedFocusNodes = [];
+    currentFocusIndex = -1;
+    lastWalkModal = null;
+    clearModalTrigger();
+    activeHighlightEl = null;
+    activeVisionMode = "default";
+    if (document.body) {
+      document.body.style.filter = "none";
+    }
+    if (blindBackdropEl) {
+      blindBackdropEl.style.display = "none";
+    }
+    if (boxEl) {
+      boxEl.style.display = "none";
+      boxEl.removeAttribute("data-spotlight");
+    }
+    if (badgeEl) {
+      badgeEl.style.display = "none";
+      badgeEl.textContent = "";
     }
   }
 
@@ -810,7 +925,9 @@ const HARNESS_RUNTIME_SCRIPT = `
     if (typeof target.scrollIntoView === "function") {
       target.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-    setTimeout(function () {
+    if (highlightTimer !== null) clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(function () {
+      highlightTimer = null;
       var r = target.getBoundingClientRect();
       if (!(r.width > 0 && r.height > 0)) {
         showHighlight(null, "");
@@ -822,6 +939,26 @@ const HARNESS_RUNTIME_SCRIPT = `
   }
 
   function handleWalkFocus(msg) {
+    var isReset = Boolean(msg && msg.direction === "reset");
+    if (isReset) {
+      clearPendingTimers();
+      lastWalkModal = null;
+      clearModalTrigger();
+      activeHighlightEl = null;
+      currentFocusIndex = 0;
+      if (boxEl) {
+        boxEl.style.display = "none";
+        boxEl.removeAttribute("data-spotlight");
+      }
+      if (badgeEl) {
+        badgeEl.style.display = "none";
+        badgeEl.textContent = "";
+      }
+      if (blindBackdropEl && activeVisionMode !== "blind-keyboard") {
+        blindBackdropEl.style.display = "none";
+      }
+    }
+
     var openModal = getOpenModal();
     if (openModal) {
       cachedFocusNodes = enumerateFocusNodes(openModal);
@@ -889,7 +1026,9 @@ const HARNESS_RUNTIME_SCRIPT = `
         : "";
       var badgeLabel =
         prefix + "#" + (currentFocusIndex + 1) + (openModal ? "/" + total : "") + " · " + node.announcement;
-      setTimeout(function () {
+      if (highlightTimer !== null) clearTimeout(highlightTimer);
+      highlightTimer = setTimeout(function () {
+        highlightTimer = null;
         showHighlight(target, badgeLabel);
       }, 40);
     }
@@ -927,6 +1066,9 @@ const HARNESS_RUNTIME_SCRIPT = `
 
     var beforeModal = getOpenModal();
     var beforeTitle = beforeModal ? getModalTitle(beforeModal) : "Popup";
+    var preTriggerEl = target;
+    var preTriggerSelector = node && node.selector ? node.selector : buildSelector(target);
+    var preTriggerIndex = currentFocusIndex;
 
     withSuppressedFocus(function () {
       if (typeof target.click === "function") {
@@ -934,18 +1076,24 @@ const HARNESS_RUNTIME_SCRIPT = `
       }
     });
 
-    setTimeout(function () {
+    if (actionTimer !== null) clearTimeout(actionTimer);
+    actionTimer = setTimeout(function () {
+      actionTimer = null;
       var afterModal = getOpenModal();
       if (!beforeModal && afterModal) {
+        saveModalTrigger(preTriggerEl, preTriggerSelector, preTriggerIndex);
         lastWalkModal = afterModal;
         handleWalkFocus({
           index: 0,
           eventNotice: 'Opened popup "' + getModalTitle(afterModal) + '".'
         });
       } else if (beforeModal && !afterModal) {
+        var pageNodes = enumerateFocusNodes(document);
+        var restoreIndex = resolveRestoreIndex(pageNodes);
+        clearModalTrigger();
         lastWalkModal = null;
         handleWalkFocus({
-          index: 0,
+          index: restoreIndex,
           eventNotice: 'Closed popup "' + beforeTitle + '". Returned to page.'
         });
       } else if (node) {
@@ -976,7 +1124,9 @@ const HARNESS_RUNTIME_SCRIPT = `
       dispatchTarget.dispatchEvent(escapeEvent);
     });
 
-    setTimeout(function () {
+    if (actionTimer !== null) clearTimeout(actionTimer);
+    actionTimer = setTimeout(function () {
+      actionTimer = null;
       if (isVisible(openModal)) {
         var node = currentFocusIndex >= 0 && cachedFocusNodes[currentFocusIndex]
           ? cachedFocusNodes[currentFocusIndex]
@@ -998,9 +1148,12 @@ const HARNESS_RUNTIME_SCRIPT = `
           "*"
         );
       } else {
+        var pageNodes = enumerateFocusNodes(document);
+        var restoreIndex = resolveRestoreIndex(pageNodes);
+        clearModalTrigger();
         lastWalkModal = null;
         handleWalkFocus({
-          index: 0,
+          index: restoreIndex,
           eventNotice: 'Escape closed "' + modalTitle + '". Returned to page.'
         });
       }
@@ -1015,9 +1168,13 @@ const HARNESS_RUNTIME_SCRIPT = `
     } else if (data.type === "HIGHLIGHT_SELECTOR") {
       handleHighlight(data.selector, data.label);
     } else if (data.type === "CLEAR_HIGHLIGHT") {
+      clearPendingTimers();
       currentFocusIndex = -1;
       lastWalkModal = null;
+      clearModalTrigger();
       showHighlight(null, "");
+    } else if (data.type === "RESET_HARNESS") {
+      resetHarnessState();
     } else if (data.type === "WALK_FOCUS") {
       handleWalkFocus(data);
     } else if (data.type === "ACTIVATE_CURRENT") {
@@ -1029,19 +1186,33 @@ const HARNESS_RUNTIME_SCRIPT = `
     }
   });
 
-  document.addEventListener("click", function () {
+  document.addEventListener("click", function (e) {
     if (activeVisionMode !== "blind-keyboard" || isProbing) return;
-    setTimeout(function () {
+    var rawTarget = e && e.target ? e.target : null;
+    if (rawTarget && !isOverlayNode(rawTarget) && !lastWalkModal) {
+      pendingClickTriggerEl = rawTarget.closest ? (rawTarget.closest(FOCUSABLE_SELECTOR) || rawTarget) : rawTarget;
+    }
+    if (actionTimer !== null) clearTimeout(actionTimer);
+    actionTimer = setTimeout(function () {
+      actionTimer = null;
       var nowModal = getOpenModal();
       if (nowModal !== lastWalkModal) {
         if (nowModal) {
+          if (pendingClickTriggerEl) {
+            saveModalTrigger(pendingClickTriggerEl, buildSelector(pendingClickTriggerEl), -1);
+            pendingClickTriggerEl = null;
+          }
           handleWalkFocus({
             index: 0,
             eventNotice: 'Opened popup "' + getModalTitle(nowModal) + '".'
           });
         } else {
+          var pageNodes = enumerateFocusNodes(document);
+          var restoreIndex = resolveRestoreIndex(pageNodes);
+          clearModalTrigger();
+          lastWalkModal = null;
           handleWalkFocus({
-            index: 0,
+            index: restoreIndex,
             eventNotice: "Closed popup. Returned to page."
           });
         }

@@ -138,6 +138,79 @@ describe("API routes", () => {
       expect(body.gates).toHaveLength(28);
       expect(body.mode).toBe("a11y-tree-only");
     });
+
+    it("never shows passing scoreCriteria descriptions for failing score gates across boundary values", async () => {
+      mockState.configured = true;
+      const scoreGate = WCAG_GATES.find((g) => g.type === "score" && g.scoreCriteria);
+      expect(scoreGate).toBeDefined();
+      const criteria = scoreGate!.scoreCriteria!;
+
+      const cases: Array<{ score: number; expectedPassed: boolean; expectedIndex: number }> = [
+        { score: 0.0, expectedPassed: false, expectedIndex: 0 },
+        { score: 1.0, expectedPassed: false, expectedIndex: 1 },
+        { score: 1.6, expectedPassed: false, expectedIndex: 1 },
+        { score: 1.8, expectedPassed: false, expectedIndex: 1 },
+        { score: 1.99, expectedPassed: false, expectedIndex: 1 },
+        { score: 2.0, expectedPassed: true, expectedIndex: 2 },
+      ];
+
+      for (const tc of cases) {
+        const answers: Record<string, unknown> = {
+          [scoreGate!.id]: { score: tc.score },
+        };
+        mockDecisionsCreate.mockResolvedValueOnce({
+          answers,
+          usage: { total_input_tokens: 400, total_output_tokens: 0 },
+        });
+
+        const res = await postAuditSemantic(
+          jsonRequest("http://localhost:3000/api/audit-semantic", {
+            compactA11yTree: `html > main > h1: Boundary ${tc.score}`,
+            htmlHash: `unit-test-score-boundary-${tc.score}`,
+          })
+        );
+        expect(res.status).toBe(200);
+        const body = await readJson<{
+          gates: Array<{ id: string; passed: boolean; score: number; reason: string }>;
+        }>(res);
+        const item = body.gates.find((g) => g.id === scoreGate!.id);
+        expect(item).toBeDefined();
+        expect(item!.passed).toBe(tc.expectedPassed);
+        expect(item!.reason).toContain(criteria[tc.expectedIndex]);
+        if (!tc.expectedPassed) {
+          expect(item!.reason).not.toContain(criteria[2]);
+          expect(item!.reason).not.toContain(criteria[3]);
+        }
+      }
+    });
+
+    it("handles boolean noul false without defaulting to passing 0.5", async () => {
+      mockState.configured = true;
+      const noulGate = WCAG_GATES.find((g) => g.type === "noul");
+      expect(noulGate).toBeDefined();
+      mockDecisionsCreate.mockResolvedValueOnce({
+        answers: {
+          [noulGate!.id]: { noul: false, confidence: 0.9 },
+        },
+        usage: { total_input_tokens: 350, total_output_tokens: 0 },
+      });
+
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: "html > a: Click here",
+          htmlHash: "unit-test-noul-boolean-false",
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await readJson<{
+        gates: Array<{ id: string; passed: boolean; probability: number; reason: string }>;
+      }>(res);
+      const item = body.gates.find((g) => g.id === noulGate!.id);
+      expect(item).toBeDefined();
+      expect(item!.passed).toBe(false);
+      expect(item!.probability).toBe(0);
+      expect(item!.reason).toContain(noulGate!.falseDescription!);
+    });
   });
 
   describe("POST /api/compile-patch", () => {
@@ -200,6 +273,79 @@ describe("API routes", () => {
       expect(firstCallArgs.generation_config).toEqual({ thinking_level: "low" });
       expect(firstCallArgs.model).toBe("gemini-4-hydrogen");
       expect(body.needsHumanReview).toEqual([]);
+    });
+
+    it("instructs model to avoid duplicating preceding link phrases and strips code jargon in plain-English outputs", async () => {
+      mockState.configured = true;
+      const originalHtml =
+        '<html lang="en"><body><p>Need proof of address examples? <a href="#proof">Click here</a> before uploading your bill.</p><div class="status-card"><span class="dot"></span><span>Residency</span></div></body></html>';
+      const patchedHtml =
+        '<html lang="en"><body><header></header><main><h1>Aid</h1><p>Need proof of address examples? <a href="#proof">View sample documents</a> before uploading your bill.</p><div class="status-card"><span class="dot"></span><span>Residency (Passed)</span></div></main><footer></footer></body></html>';
+
+      mockInteractionsCreate.mockResolvedValueOnce({
+        id: "interaction-jargon-1",
+        output_text: JSON.stringify({
+          summary:
+            'Added lang="en", aria-label, <main>, <h1>, <header>, <footer>, and fixed inline SVG and page-has-heading-one.',
+          rationale: [
+            "Fixed a[href='#guidelines'] and color-contrast issues.",
+          ],
+          needsHumanReview: [
+            {
+              target: "label[for='acct-number']",
+              suggestion: "Account number",
+              reason: "Added aria-label to fix link-name rule.",
+            },
+          ],
+          patchedHtml,
+        }),
+      });
+
+      const res = await postCompilePatch(
+        jsonRequest("http://localhost:3000/api/compile-patch", {
+          html: originalHtml,
+          turn: 1,
+        })
+      );
+
+      expect(res.status).toBe(200);
+      const sentPrompt = (mockInteractionsCreate.mock.calls[0]?.[0] as { input: string }).input;
+      expect(sentPrompt).toContain("avoid duplicating the preceding phrase");
+      expect(sentPrompt).toContain("View sample documents");
+      expect(sentPrompt).toContain("plain English for non-technical readers");
+
+      const body = await readJson<{
+        summary: string;
+        rationale: string[];
+        needsHumanReview: Array<{ target: string; suggestion: string; reason: string }>;
+      }>(res);
+
+      const jargonTokens = [
+        'lang="en"',
+        "aria-label",
+        "<main>",
+        "<h1>",
+        "<header>",
+        "<footer>",
+        "inline SVG",
+        "a[href='#guidelines']",
+        "label[for='acct-number']",
+        "page-has-heading-one",
+        "color-contrast",
+        "link-name",
+      ];
+      for (const token of jargonTokens) {
+        expect(body.summary).not.toContain(token);
+        expect(body.rationale.join(" ")).not.toContain(token);
+        for (const item of body.needsHumanReview) {
+          expect(item.target).not.toContain(token);
+          expect(item.reason).not.toContain(token);
+        }
+      }
+
+      // Ensures replaced vague link and added status label are auto-added to needsHumanReview.
+      expect(body.needsHumanReview.some((i) => i.suggestion === "View sample documents")).toBe(true);
+      expect(body.needsHumanReview.some((i) => i.target === "Status labels")).toBe(true);
     });
 
     it("filters out inapplicable semantic gates when document features omit forms, modals, images, and deadlines", async () => {

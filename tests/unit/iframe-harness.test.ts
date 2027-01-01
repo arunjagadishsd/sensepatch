@@ -1,5 +1,383 @@
+import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import { buildSandboxedSrcdoc, estimateTokens } from "@/lib/iframe-harness";
+
+function extractHarnessScript(srcdoc: string): string {
+  const match = srcdoc.match(
+    /<script data-sensepatch-overlay="harness">([\s\S]*?)<\/script>/
+  );
+  if (!match) {
+    throw new Error("Harness runtime script not found in srcdoc");
+  }
+  return match[1];
+}
+
+interface MockEl {
+  nodeType: number;
+  tagName: string;
+  id: string;
+  textContent: string;
+  attrs: Record<string, string>;
+  style: Record<string, string>;
+  classList: {
+    set: Set<string>;
+    contains: (c: string) => boolean;
+    add: (c: string) => void;
+    remove: (c: string) => void;
+  };
+  parentElement: MockEl | null;
+  children: MockEl[];
+  getAttribute: (name: string) => string | null;
+  setAttribute: (name: string, value: string) => void;
+  removeAttribute: (name: string) => void;
+  hasAttribute: (name: string) => boolean;
+  getBoundingClientRect: () => {
+    x: number;
+    y: number;
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+    right: number;
+    bottom: number;
+  };
+  querySelectorAll: (selector: string) => MockEl[];
+  querySelector: (selector: string) => MockEl | null;
+  closest: (selector: string) => MockEl | null;
+  contains: (other: MockEl | null) => boolean;
+  scrollIntoView: () => void;
+  click: () => void;
+  focus: () => void;
+  onKeydownHandler?: (ev: { type: string; key?: string; bubbles?: boolean; defaultPrevented: boolean; preventDefault: () => void }) => void;
+  dispatchEvent: (ev: { type: string; key?: string; bubbles?: boolean; defaultPrevented: boolean; preventDefault: () => void }) => boolean;
+  appendChild: (child: MockEl) => MockEl;
+}
+
+function createMockElement(
+  tagName: string,
+  opts: {
+    id?: string;
+    text?: string;
+    attrs?: Record<string, string>;
+    classes?: string[];
+    visible?: boolean;
+    onClick?: () => void;
+    onKeydown?: (ev: { type: string; key?: string; defaultPrevented: boolean; preventDefault: () => void }) => void;
+    onFocus?: () => void;
+  } = {}
+): MockEl {
+  const attrs: Record<string, string> = { ...(opts.attrs || {}) };
+  const classes = new Set<string>(opts.classes || []);
+  const children: MockEl[] = [];
+  const style: Record<string, string> = {
+    display: opts.visible === false ? "none" : "block",
+    visibility: "visible",
+    opacity: "1",
+  };
+  const el: MockEl = {
+    nodeType: 1,
+    tagName: tagName.toUpperCase(),
+    id: opts.id || "",
+    textContent: opts.text || "",
+    attrs,
+    style,
+    classList: {
+      set: classes,
+      contains: (c: string) => classes.has(c),
+      add: (c: string) => {
+        classes.add(c);
+      },
+      remove: (c: string) => {
+        classes.delete(c);
+      },
+    },
+    parentElement: null,
+    children,
+    getAttribute: (name: string) => {
+      if (name === "id") return el.id || null;
+      if (name === "class") return classes.size ? Array.from(classes).join(" ") : null;
+      return name in attrs ? attrs[name] : null;
+    },
+    setAttribute: (name: string, value: string) => {
+      attrs[name] = value;
+      if (name === "id") el.id = value;
+    },
+    removeAttribute: (name: string) => {
+      delete attrs[name];
+    },
+    hasAttribute: (name: string) => {
+      if (name === "id") return Boolean(el.id);
+      return name in attrs;
+    },
+    getBoundingClientRect: () => {
+      let cur: MockEl | null = el;
+      while (cur) {
+        if (cur.style.display === "none") {
+          return { x: 0, y: 0, top: 0, left: 0, width: 0, height: 0, right: 0, bottom: 0 };
+        }
+        cur = cur.parentElement;
+      }
+      return { x: 20, y: 40, top: 40, left: 20, width: 120, height: 36, right: 140, bottom: 76 };
+    },
+    querySelectorAll: (selector: string) => collectMatching(el, selector),
+    querySelector: (selector: string) => collectMatching(el, selector)[0] || null,
+    closest: (selector: string) => {
+      let cur: MockEl | null = el;
+      while (cur) {
+        if (matchesSimpleSelector(cur, selector)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    },
+    contains: (other: MockEl | null) => {
+      let cur = other;
+      while (cur) {
+        if (cur === el) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    },
+    scrollIntoView: () => {},
+    click: () => {
+      opts.onClick?.();
+    },
+    focus: () => {
+      opts.onFocus?.();
+    },
+    onKeydownHandler: opts.onKeydown,
+    dispatchEvent: (ev) => {
+      let cur: MockEl | null = el;
+      while (cur) {
+        cur.onKeydownHandler?.(ev);
+        if (!ev.bubbles) break;
+        cur = cur.parentElement;
+      }
+      return !ev.defaultPrevented;
+    },
+    appendChild: (child: MockEl) => {
+      child.parentElement = el;
+      children.push(child);
+      return child;
+    },
+  };
+  return el;
+}
+
+function matchesSimpleSelector(el: MockEl, rawSelector: string): boolean {
+  const parts = rawSelector.split(",").map((s) => s.trim()).filter(Boolean);
+  return parts.some((sel) => {
+    if (sel.startsWith("#")) return el.id === sel.slice(1);
+    if (sel.startsWith(".")) return el.classList.contains(sel.slice(1));
+    if (sel === "[role=\"dialog\"]") return el.getAttribute("role") === "dialog";
+    if (sel === "[data-modal]") return el.hasAttribute("data-modal");
+    if (sel === "[data-sensepatch-overlay]") return el.hasAttribute("data-sensepatch-overlay");
+    if (sel === "[data-close]") return el.hasAttribute("data-close");
+    if (sel === "[class*=\"close\"]") {
+      return Array.from(el.classList.set).some((c) => c.includes("close"));
+    }
+    if (sel === "a[href]") return el.tagName === "A" && el.hasAttribute("href");
+    if (sel === "[tabindex]") return el.hasAttribute("tabindex");
+    return el.tagName.toLowerCase() === sel.toLowerCase();
+  });
+}
+
+function collectMatching(root: MockEl, selector: string): MockEl[] {
+  const out: MockEl[] = [];
+  function walk(node: MockEl) {
+    for (const child of node.children) {
+      if (matchesSimpleSelector(child, selector)) out.push(child);
+      walk(child);
+    }
+  }
+  walk(root);
+  return out;
+}
+
+function createHarnessSandbox(options: { blockEscape?: boolean } = {}) {
+  const postedMessages: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+  const windowListeners: Record<string, Array<(ev: unknown) => void>> = {};
+  const documentListeners: Record<string, Array<(ev: unknown) => void>> = {};
+  const overlays: Record<string, MockEl> = {};
+  let timerSeq = 1;
+  const timers = new Map<number, () => void>();
+  let focusCalls = 0;
+
+  const docEl = createMockElement("html", { attrs: { lang: "en" } });
+  const body = createMockElement("body");
+  docEl.appendChild(body);
+
+  const modal = createMockElement("div", {
+    id: "rules-modal",
+    attrs: { role: "dialog", "aria-label": "Cutoff Rules" },
+    visible: false,
+    onKeydown: (ev) => {
+      if (ev.key === "Escape") {
+        if (options.blockEscape) {
+          ev.preventDefault();
+        } else {
+          modal.style.display = "none";
+        }
+      }
+    },
+  });
+  const modalUnderstandBtn = createMockElement("button", {
+    id: "modal-understand",
+    text: "I Understand",
+    onClick: () => {
+      modal.style.display = "none";
+    },
+  });
+  const modalCloseBtn = createMockElement("button", {
+    id: "modal-close",
+    text: "Close",
+    classes: ["modal-close"],
+    onClick: () => {
+      modal.style.display = "none";
+    },
+  });
+  modal.appendChild(modalUnderstandBtn);
+  modal.appendChild(modalCloseBtn);
+
+  const trackFocus = () => {
+    focusCalls++;
+  };
+  const pageButtons = [
+    createMockElement("button", { id: "print-btn", text: "Print", onFocus: trackFocus }),
+    createMockElement("button", { id: "save-btn", text: "Save", onFocus: trackFocus }),
+    createMockElement("button", { id: "share-btn", text: "Share", onFocus: trackFocus }),
+    createMockElement("button", { id: "help-btn", text: "Help", onFocus: trackFocus }),
+    createMockElement("button", {
+      id: "review-cutoff-btn",
+      text: "Review Cutoff Rules",
+      onClick: () => {
+        modal.style.display = "block";
+      },
+      onFocus: trackFocus,
+    }),
+    createMockElement("button", { id: "next-btn", text: "Next", onFocus: trackFocus }),
+    createMockElement("button", { id: "submit-btn", text: "Submit", onFocus: trackFocus }),
+  ];
+
+  for (const btn of pageButtons) {
+    body.appendChild(btn);
+  }
+  body.appendChild(modal);
+
+  function HTMLElement() {}
+  HTMLElement.prototype = { focus: () => { focusCalls++; } };
+
+  const documentObj = {
+    readyState: "complete",
+    documentElement: docEl,
+    body,
+    createElement: (tag: string) => {
+      const created = createMockElement(tag);
+      const origSet = created.setAttribute;
+      created.setAttribute = (name: string, value: string) => {
+        origSet(name, value);
+        if (name === "data-sensepatch-overlay") {
+          overlays[value] = created;
+        }
+      };
+      return created;
+    },
+    querySelectorAll: (selector: string) => collectMatching(docEl, selector),
+    querySelector: (selector: string) => collectMatching(docEl, selector)[0] || null,
+    getElementById: (id: string) => collectMatching(docEl, "#" + id)[0] || null,
+    contains: (el: MockEl) => docEl.contains(el),
+    addEventListener: (type: string, fn: (ev: unknown) => void) => {
+      documentListeners[type] = documentListeners[type] || [];
+      documentListeners[type].push(fn);
+    },
+  };
+
+  const windowObj = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    parent: {
+      postMessage: (msg: { type: string; payload?: Record<string, unknown> }) => {
+        postedMessages.push(msg);
+      },
+    },
+    getComputedStyle: (el: MockEl) => ({
+      display: el.style.display,
+      visibility: el.style.visibility,
+      opacity: el.style.opacity,
+    }),
+    addEventListener: (type: string, fn: (ev: unknown) => void) => {
+      windowListeners[type] = windowListeners[type] || [];
+      windowListeners[type].push(fn);
+    },
+  };
+
+  class MockKeyboardEvent {
+    type: string;
+    key: string;
+    code: string;
+    bubbles: boolean;
+    cancelable: boolean;
+    defaultPrevented = false;
+    constructor(type: string, init: { key?: string; code?: string; bubbles?: boolean; cancelable?: boolean } = {}) {
+      this.type = type;
+      this.key = init.key || "";
+      this.code = init.code || "";
+      this.bubbles = Boolean(init.bubbles);
+      this.cancelable = Boolean(init.cancelable);
+    }
+    preventDefault() {
+      if (this.cancelable) this.defaultPrevented = true;
+    }
+  }
+
+  const context = vm.createContext({
+    window: windowObj,
+    document: documentObj,
+    HTMLElement,
+    KeyboardEvent: MockKeyboardEvent,
+    performance: { now: () => 10 },
+    setTimeout: (fn: () => void) => {
+      const id = timerSeq++;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id: number) => {
+      timers.delete(id);
+    },
+    console,
+  });
+
+  const srcdoc = buildSandboxedSrcdoc(
+    "<!DOCTYPE html><html lang=\"en\"><body></body></html>",
+    "/* axe stub */"
+  );
+  vm.runInContext(extractHarnessScript(srcdoc), context);
+
+  function flushTimers() {
+    let guard = 0;
+    while (timers.size > 0 && guard < 20) {
+      guard++;
+      const entries = Array.from(timers.entries());
+      timers.clear();
+      for (const [, fn] of entries) fn();
+    }
+  }
+
+  function sendMessage(data: Record<string, unknown>) {
+    for (const fn of windowListeners.message || []) {
+      fn({ data });
+    }
+  }
+
+  return {
+    postedMessages,
+    overlays,
+    body,
+    getModalOpen: () => modal.style.display !== "none",
+    getFocusCalls: () => focusCalls,
+    sendMessage,
+    flushTimers,
+  };
+}
 
 describe("buildSandboxedSrcdoc", () => {
   it("safely escapes </script> inside injected axeSource", () => {
@@ -36,7 +414,7 @@ describe("buildSandboxedSrcdoc", () => {
     expect(srcdoc).toContain("Click here");
   });
 
-  it("includes required postMessage handlers in the injected harness", () => {
+  it("includes required postMessage handlers including RESET_HARNESS in the injected harness", () => {
     const srcdoc = buildSandboxedSrcdoc(
       "<!DOCTYPE html><html><body><button>Go</button></body></html>",
       "/* axe stub */"
@@ -46,14 +424,164 @@ describe("buildSandboxedSrcdoc", () => {
     expect(srcdoc).toContain("HIGHLIGHT_SELECTOR");
     expect(srcdoc).toContain("WALK_FOCUS");
     expect(srcdoc).toContain("SET_VISION_FILTER");
+    expect(srcdoc).toContain("RESET_HARNESS");
     expect(srcdoc).toContain("AUDIT_RESULT");
     expect(srcdoc).toContain("FOCUS_STEP");
     expect(srcdoc).toContain("data-sensepatch-overlay");
+  });
+
+  it("uses a true spotlight cutout CSS instead of a uniformly dimmed backdrop over the target", () => {
+    const srcdoc = buildSandboxedSrcdoc(
+      "<!DOCTYPE html><html><body><button>Go</button></body></html>",
+      "/* axe stub */"
+    );
+
+    expect(srcdoc).toContain('[data-sensepatch-overlay="highlight-box"][data-spotlight="true"]');
+    expect(srcdoc).toContain("background: transparent;");
+    expect(srcdoc).toContain("0 0 0 9999px rgba(2, 6, 23, 0.72)");
+    expect(srcdoc).not.toContain("rgba(2, 6, 23, 0.86)");
   });
 
   it("estimates tokens conservatively using positive integer rounding", () => {
     expect(estimateTokens("")).toBe(0);
     expect(estimateTokens("abcd")).toBe(1);
     expect(estimateTokens("abcdefghij")).toBe(3);
+  });
+});
+
+describe("harness runtime focus restoration, spotlight, and reset", () => {
+  it("restores focus to the exact trigger element when Escape closes a popup", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+
+    h.sendMessage({ type: "SET_VISION_FILTER", mode: "blind-keyboard" });
+    h.sendMessage({ type: "WALK_FOCUS", index: 4 });
+    h.flushTimers();
+
+    // Activate button #5/7 ("Review Cutoff Rules") to open the modal
+    h.sendMessage({ type: "ACTIVATE_CURRENT" });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(true);
+
+    // Tab inside the modal so currentFocusIndex is no longer 0
+    h.sendMessage({ type: "WALK_FOCUS", direction: "next" });
+    h.flushTimers();
+
+    // Escape closes the modal -> should restore to index 4 ("Review Cutoff Rules"), NOT index 0 ("Print")
+    h.sendMessage({ type: "SEND_ESCAPE" });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(false);
+
+    const lastFocusStep = [...h.postedMessages]
+      .reverse()
+      .find((m) => m.type === "FOCUS_STEP");
+    expect(lastFocusStep?.payload?.index).toBe(4);
+    expect(lastFocusStep?.payload?.total).toBe(7);
+    expect(lastFocusStep?.payload?.inModal).toBe(false);
+    expect((lastFocusStep?.payload?.node as { accessibleName?: string })?.accessibleName).toBe(
+      "Review Cutoff Rules"
+    );
+  });
+
+  it("restores focus to the exact trigger element when activating Close inside a popup", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+
+    h.sendMessage({ type: "WALK_FOCUS", index: 4 });
+    h.flushTimers();
+    h.sendMessage({ type: "ACTIVATE_CURRENT" });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(true);
+
+    // Activate "I Understand" button inside modal to close it
+    h.sendMessage({ type: "ACTIVATE_CURRENT" });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(false);
+
+    const lastFocusStep = [...h.postedMessages]
+      .reverse()
+      .find((m) => m.type === "FOCUS_STEP");
+    expect(lastFocusStep?.payload?.index).toBe(4);
+    expect((lastFocusStep?.payload?.node as { selector?: string })?.selector).toBe(
+      "#review-cutoff-btn"
+    );
+  });
+
+  it("keeps the modal trap state and saved trigger when Escape is blocked", () => {
+    const h = createHarnessSandbox({ blockEscape: true });
+    h.flushTimers();
+
+    h.sendMessage({ type: "WALK_FOCUS", index: 4 });
+    h.flushTimers();
+    h.sendMessage({ type: "ACTIVATE_CURRENT" });
+    h.flushTimers();
+    h.sendMessage({ type: "SEND_ESCAPE" });
+    h.flushTimers();
+
+    expect(h.getModalOpen()).toBe(true);
+    const lastFocusStep = [...h.postedMessages]
+      .reverse()
+      .find((m) => m.type === "FOCUS_STEP");
+    expect(lastFocusStep?.payload?.inModal).toBe(true);
+    expect(lastFocusStep?.payload?.isTrapped).toBe(true);
+  });
+
+  it("activates spotlight cutout and hides blind-backdrop while highlighting a target", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+
+    h.sendMessage({ type: "SET_VISION_FILTER", mode: "blind-keyboard" });
+    expect(h.overlays["blind-backdrop"].style.display).toBe("block");
+
+    h.sendMessage({ type: "WALK_FOCUS", index: 0 });
+    h.flushTimers();
+
+    expect(h.overlays["highlight-box"].style.display).toBe("block");
+    expect(h.overlays["highlight-box"].getAttribute("data-spotlight")).toBe("true");
+    expect(h.overlays["blind-backdrop"].style.display).toBe("none");
+
+    h.sendMessage({ type: "SET_VISION_FILTER", mode: "default" });
+    expect(h.overlays["highlight-box"].getAttribute("data-spotlight")).toBeNull();
+    expect(h.overlays["blind-backdrop"].style.display).toBe("none");
+  });
+
+  it("resets overlays, filters, and pending timers on RESET_HARNESS", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+
+    h.sendMessage({ type: "SET_VISION_FILTER", mode: "blind-keyboard" });
+    h.sendMessage({ type: "WALK_FOCUS", index: 2 });
+    // Intentionally send RESET_HARNESS before the highlight timer fires
+    h.sendMessage({ type: "RESET_HARNESS" });
+    h.flushTimers();
+
+    expect(h.overlays["highlight-box"].style.display).toBe("none");
+    expect(h.overlays["highlight-box"].getAttribute("data-spotlight")).toBeNull();
+    expect(h.overlays["blind-backdrop"].style.display).toBe("none");
+    expect(h.overlays["highlight-badge"].style.display).toBe("none");
+    expect(h.body.style.filter).toBe("none");
+    expect(h.getFocusCalls()).toBe(0);
+  });
+
+  it("cleans stale modal/trigger/overlay state on WALK_FOCUS direction: 'reset'", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+
+    h.sendMessage({ type: "SET_VISION_FILTER", mode: "blind-keyboard" });
+    h.sendMessage({ type: "WALK_FOCUS", index: 4 });
+    h.flushTimers();
+    h.sendMessage({ type: "ACTIVATE_CURRENT" });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(true);
+
+    // Simulate closing modal externally during patch reload + sending CLEAR_HIGHLIGHT + WALK_FOCUS reset
+    h.sendMessage({ type: "SET_VISION_FILTER", mode: "default" });
+    h.sendMessage({ type: "CLEAR_HIGHLIGHT" });
+    h.sendMessage({ type: "WALK_FOCUS", direction: "reset" });
+    h.flushTimers();
+
+    expect(h.overlays["blind-backdrop"].style.display).toBe("none");
+    expect(h.overlays["highlight-box"].getAttribute("data-spotlight")).toBeNull();
+    expect(h.getFocusCalls()).toBe(0);
   });
 });
