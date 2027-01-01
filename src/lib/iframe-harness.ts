@@ -504,11 +504,14 @@ const HARNESS_RUNTIME_SCRIPT = `
 
     if (labelText) {
       badgeEl.textContent = labelText;
+      badgeEl.style.maxWidth = "280px";
       badgeEl.style.display = "block";
-      var badgeTop = rect.top - 30;
-      if (badgeTop < 6) badgeTop = Math.min(window.innerHeight - 28, rect.bottom + 8);
+      var bw = Math.min(280, badgeEl.offsetWidth || 180);
+      var bh = badgeEl.offsetHeight || 24;
+      var badgeTop = rect.top - bh - 6;
+      if (badgeTop < 6) badgeTop = Math.min(window.innerHeight - bh - 6, rect.bottom + 6);
       badgeEl.style.top = badgeTop + "px";
-      badgeEl.style.left = Math.max(6, Math.min(window.innerWidth - 260, rect.left)) + "px";
+      badgeEl.style.left = Math.max(6, Math.min(window.innerWidth - bw - 8, rect.left)) + "px";
     } else {
       badgeEl.style.display = "none";
     }
@@ -544,6 +547,15 @@ const HARNESS_RUNTIME_SCRIPT = `
     var focusNodes = enumerateFocusNodes();
     cachedFocusNodes = focusNodes;
     var trapReport = detectFocusTraps();
+    var bodyText = document.body ? (document.body.innerText || "") : "";
+    var features = {
+      hasForms: document.querySelectorAll("input, select, textarea, form").length > 0,
+      hasModals: document.querySelectorAll('[role="dialog"], .modal, [data-modal]').length > 0 || trapReport.focusTraps.length > 0,
+      hasImages: document.querySelectorAll('img, svg[role="img"]').length > 0,
+      hasLinks: document.querySelectorAll("a[href]").length > 0,
+      hasDeadlines: /\\b(deadline|due|cutoff|expires|by\\s+\\d|before\\s+\\d|business\\s+day)\\b/i.test(bodyText),
+      hasColorDots: document.querySelectorAll('[class*="dot-"], [class*="status-dot"]').length > 0
+    };
     var compactA11yTree = buildCompactA11yTree(htmlLangMissing, focusNodes, trapReport.focusTraps);
     var estimatedA11yTokens = compactA11yTree ? Math.ceil(compactA11yTree.length / 4) : 0;
 
@@ -560,7 +572,8 @@ const HARNESS_RUNTIME_SCRIPT = `
         compactA11yTree: compactA11yTree,
         estimatedA11yTokens: estimatedA11yTokens,
         hasModalOpen: trapReport.hasModalOpen,
-        htmlLangMissing: htmlLangMissing
+        htmlLangMissing: htmlLangMissing,
+        features: features
       };
       if (errorMsg) payload.error = errorMsg;
       window.parent.postMessage({ type: "AUDIT_RESULT", payload: payload }, "*");

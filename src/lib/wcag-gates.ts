@@ -1,5 +1,9 @@
 import type { Decisions } from "@google/genai";
-import type { SemanticGateItem, SemanticGateType } from "@/types/audit";
+import type {
+  DocumentFeatureFlags,
+  SemanticGateItem,
+  SemanticGateType,
+} from "@/types/audit";
 
 export const MAX_DECISION_INPUT_TOKENS = 950;
 export const MAX_A11Y_TREE_TOKENS = 270;
@@ -14,6 +18,8 @@ export interface WcagGateDefinition {
   type: SemanticGateType;
   severity: SemanticGateItem["severity"];
   instructions: string;
+  /** Skip this gate when the audited document lacks the corresponding DOM feature. */
+  requiresFeature?: keyof DocumentFeatureFlags;
   /** Used for `noul` binary checks: true = compliant/pass, false = violation/fail. */
   trueDescription?: string;
   falseDescription?: string;
@@ -401,14 +407,48 @@ export type DecisionQuestionEntry =
       criteria: Array<string>;
     };
 
+const GATE_FEATURE_REQUIREMENTS: Record<string, keyof DocumentFeatureFlags> = {
+  link_ambiguous_text: "hasLinks",
+  link_generic_learn_more: "hasLinks",
+  link_raw_url_label: "hasLinks",
+  link_new_window_warning: "hasLinks",
+  color_only_form_error: "hasForms",
+  cognitive_error_recovery: "hasForms",
+  cognitive_label_comprehension: "hasForms",
+  color_only_deadline_urgency: "hasDeadlines",
+  cognitive_deadline_clarity: "hasDeadlines",
+  alt_no_filename_text: "hasImages",
+  alt_no_generic_placeholder: "hasImages",
+  alt_meaningful_visual_info: "hasImages",
+  alt_decorative_silenced: "hasImages",
+  focus_no_modal_trap: "hasModals",
+  focus_escape_dismissal: "hasModals",
+  focus_close_control_focusable: "hasModals",
+};
+
 /**
- * Converts all 28 WCAG_GATES definitions into the @google/genai Decisions API `questions` map.
+ * Filters WCAG_GATES down to checks that actually apply to the audited document.
+ * When `features` is omitted, returns all 28 gates (backward-compatible default).
  */
-export function buildDecisionQuestions(): Record<string, DecisionQuestionEntry> &
-  Record<string, Decisions.Question> {
+export function getApplicableGates(
+  features?: DocumentFeatureFlags,
+): readonly WcagGateDefinition[] {
+  if (!features) return WCAG_GATES;
+  return WCAG_GATES.filter((gate) => {
+    const req = gate.requiresFeature ?? GATE_FEATURE_REQUIREMENTS[gate.id];
+    return req ? Boolean(features[req]) : true;
+  });
+}
+
+/**
+ * Converts applicable WCAG gates into the @google/genai Decisions API `questions` map.
+ */
+export function buildDecisionQuestions(
+  gates: readonly WcagGateDefinition[] = WCAG_GATES,
+): Record<string, DecisionQuestionEntry> & Record<string, Decisions.Question> {
   const questions: Record<string, DecisionQuestionEntry> = {};
 
-  for (const gate of WCAG_GATES) {
+  for (const gate of gates) {
     if (gate.type === "noul") {
       questions[gate.id] = {
         type: "noul",

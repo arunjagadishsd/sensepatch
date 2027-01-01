@@ -11,6 +11,7 @@ import {
 import {
   buildDecisionQuestions,
   enforceTokenBudget,
+  getApplicableGates,
   WCAG_GATES,
   type WcagGateDefinition,
 } from "@/lib/wcag-gates";
@@ -24,6 +25,16 @@ const AuditSemanticRequestSchema = z.object({
     .optional(),
   presetId: z.string().max(64).optional(),
   htmlHash: z.string().max(128).optional(),
+  features: z
+    .object({
+      hasForms: z.boolean(),
+      hasModals: z.boolean(),
+      hasImages: z.boolean(),
+      hasLinks: z.boolean(),
+      hasDeadlines: z.boolean(),
+      hasColorDots: z.boolean(),
+    })
+    .optional(),
 });
 
 function sanitizeErrorMessage(err: unknown): string {
@@ -195,7 +206,7 @@ export async function POST(
     ));
   }
 
-  const { compactA11yTree, imageBase64, imageMimeType, presetId, htmlHash } =
+  const { compactA11yTree, imageBase64, imageMimeType, presetId, htmlHash, features } =
     parsed.data;
 
   const strippedImage = imageBase64 ? stripDataUrlPrefix(imageBase64) : null;
@@ -205,15 +216,18 @@ export async function POST(
     : "a11y-tree-only";
 
   const budget = enforceTokenBudget(compactA11yTree, hasImage);
+  const applicableGates = getApplicableGates(features);
+  const skippedGateCount = WCAG_GATES.length - applicableGates.length;
 
   const cacheKey = hashContent({
-    v: 1,
+    v: 2,
     model: MODELS.DECISION,
     presetId: presetId ?? null,
     htmlHash: htmlHash ?? null,
     mode,
     trimmedTree: budget.trimmedTree,
     imageHash: strippedImage ? hashContent(strippedImage.data) : null,
+    features: features ?? null,
   });
 
   const cached = getCachedValue<SemanticGateResult>(cacheKey);
@@ -241,7 +255,7 @@ export async function POST(
     text: `Audit this UI snapshot for WCAG 2.2 AA semantic accessibility.\nMode: ${mode}\nCompact A11y Tree:\n${budget.trimmedTree}`,
   });
 
-  const questions = buildDecisionQuestions();
+  const questions = buildDecisionQuestions(applicableGates);
   const startedAt = Date.now();
 
   try {
@@ -253,7 +267,7 @@ export async function POST(
     const latencyMs = Math.max(1, Date.now() - startedAt);
     const answers = response.answers ?? {};
 
-    const gates: SemanticGateItem[] = WCAG_GATES.map((gate) =>
+    const gates: SemanticGateItem[] = applicableGates.map((gate) =>
       parseGateAnswer(gate, answers[gate.id]),
     );
     const failingGateIds = gates
@@ -293,6 +307,7 @@ export async function POST(
       gates,
       failingGateIds,
       overallScore,
+      skippedGateCount,
     };
 
     setCachedValue(cacheKey, result);

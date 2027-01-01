@@ -73,6 +73,15 @@ export interface FocusTrapFinding {
   severity: "critical" | "serious";
 }
 
+export interface DocumentFeatureFlags {
+  hasForms: boolean;
+  hasModals: boolean;
+  hasImages: boolean;
+  hasLinks: boolean;
+  hasDeadlines: boolean;
+  hasColorDots: boolean;
+}
+
 export interface DeterministicAuditResult {
   timestamp: string;
   durationMs: number;
@@ -85,6 +94,7 @@ export interface DeterministicAuditResult {
   estimatedA11yTokens: number;
   hasModalOpen: boolean;
   htmlLangMissing: boolean;
+  features?: DocumentFeatureFlags;
   error?: string;
 }
 
@@ -116,7 +126,14 @@ export interface SemanticGateResult {
   gates: SemanticGateItem[];
   failingGateIds: string[];
   overallScore: number;
+  skippedGateCount?: number;
   error?: string;
+}
+
+export interface NeedsHumanReviewItem {
+  target: string;
+  suggestion: string;
+  reason: string;
 }
 
 export interface PatchCompileTurn {
@@ -126,8 +143,10 @@ export interface PatchCompileTurn {
   model: string;
   fallbackTier?: string;
   latencyMs: number;
+  outputTokens?: number;
   summary: string;
   rationale: string[];
+  needsHumanReview?: NeedsHumanReviewItem[];
   patchedHtml: string;
   unifiedDiff?: string;
   deterministicAfter?: {

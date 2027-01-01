@@ -192,12 +192,44 @@ describe("API routes", () => {
       expect(res.status).toBe(200);
       const body = await readJson(res);
       expect(body.patchedHtml).toBe(patchedHtml);
-      expect(body.model).toBe("gemini-4-hydrogen");
+      expect(body.model).toBe("gemini-3.5-flash-lite");
       expect(body.unifiedDiff).toContain('lang="en"');
       expect(mockInteractionsCreate.mock.calls.length).toBeGreaterThanOrEqual(2);
       const firstCallArgs = mockInteractionsCreate.mock.calls[0]?.[0] as Record<string, unknown>;
       expect(firstCallArgs.thinking_level).toBeUndefined();
-      expect(firstCallArgs.generation_config).toEqual({ thinking_level: "medium" });
+      expect(firstCallArgs.generation_config).toEqual({ thinking_level: "low" });
+      expect(firstCallArgs.model).toBe("gemini-4-hydrogen");
+      expect(body.needsHumanReview).toEqual([]);
+    });
+
+    it("filters out inapplicable semantic gates when document features omit forms, modals, images, and deadlines", async () => {
+      mockState.configured = true;
+      mockDecisionsCreate.mockResolvedValueOnce({
+        answers: {},
+        usage: { total_input_tokens: 320, total_output_tokens: 0 },
+      });
+
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: "h1: Hello\na: Click here",
+          htmlHash: "unit-test-feature-filter-hash-1",
+          features: {
+            hasForms: false,
+            hasModals: false,
+            hasImages: false,
+            hasLinks: true,
+            hasDeadlines: false,
+            hasColorDots: false,
+          },
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await readJson<{
+        gates: unknown[];
+        skippedGateCount: number;
+      }>(res);
+      expect(body.skippedGateCount).toBe(12);
+      expect(body.gates).toHaveLength(16);
     });
   });
 

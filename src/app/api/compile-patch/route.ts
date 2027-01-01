@@ -56,9 +56,26 @@ const CompilePatchRequestSchema = z.object({
   failureReport: z.string().max(12_000).optional(),
 });
 
+const FAST_TURN1_CASCADE = [
+  "gemini-4-hydrogen",
+  "gemini-3.5-flash-lite",
+  "gemini-helium",
+  "gemma-4-31b-it",
+  "gemma-4-26b-a4b-it",
+] as const;
+
 const PatchOutputSchema = z.object({
   summary: z.string().min(1),
   rationale: z.array(z.string()).default([]),
+  needsHumanReview: z
+    .array(
+      z.object({
+        target: z.string(),
+        suggestion: z.string(),
+        reason: z.string(),
+      }),
+    )
+    .default([]),
   patchedHtml: z.string().min(1),
 });
 
@@ -107,20 +124,22 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
 
   return [
     "You are SensePatch, an expert WCAG 2.2 AA accessibility compiler.",
-    "Rewrite the provided HTML document/fragment so it passes axe-core deterministic checks, eliminates keyboard focus traps, and satisfies semantic accessibility gates WITHOUT altering visual branding, core task flow, or real content meaning.",
+    "Rewrite the provided HTML document/fragment so it passes axe-core deterministic checks and eliminates keyboard focus traps WITHOUT altering visual branding, core task flow, or inventing facts.",
     repairSection,
+    "STRICT ZERO-INVENTION RULE (CRITICAL):",
+    "- ONLY modify accessibility structure, ARIA attributes, color contrast, semantic landmarks, labels derived directly from existing text, and minimal modal Escape/focus-return JS.",
+    "- NEVER invent business policies, deadlines, consequences (e.g. '30-day delay', 'no data is lost'), bill locations, new JS functions (e.g. go()), or descriptions of unseen/broken images.",
+    "- If an image's content cannot be read from the HTML/SVG itself, set alt=\"[Needs human review: describe image]\" and add an entry to needsHumanReview.",
+    "- If any link text, heading, or label wording had to be inferred rather than copied from the source HTML, record it in needsHumanReview so a human author can confirm it.",
+    "",
     "REQUIREMENTS:",
-    "1. Ensure <html lang=\"en\"> and a proper <title> if a full HTML document is supplied.",
-    "2. Replace ambiguous link text ('click here', 'learn more') with specific destination text.",
-    "3. Fix color-only cues by adding explicit text labels, status prefixes, or ARIA attributes.",
-    "4. Replace filename or generic alt text with meaningful descriptions (or alt=\"\" for decorative visuals).",
-    "5. Name all icon-only buttons/controls and ensure every close/dismiss control is a real <button> reachable via Tab.",
-    "6. Ensure any modal/dialog supports Escape key dismissal (add concise inline JS if needed) and never traps keyboard focus permanently.",
-    "7. Preserve the original layout style and keep scripts/styles self-contained and safe.",
-    "8. Structure the page with clear semantic landmarks (<header>, <main>, <section aria-labelledby=\"...\">, <footer>) and a strict logical heading hierarchy (h1 -> h2 -> h3).",
-    "9. Mark decorative SVGs/icons with aria-hidden=\"true\" and give every informative chart/graphic both a descriptive alt attribute AND a concise visible text summary.",
-    "10. Add concise inline format hints (linked via aria-describedby) and accessible error-recovery guidance (role=\"alert\" or aria-live=\"polite\" status region) for form inputs, and state any deadlines plus consequences in clear plain language.",
-    "11. Ensure every link clearly describes its destination and notes when it opens a modal dialog or external resource (no generic 'click here' or 'read more').",
+    "1. Ensure <html lang=\"en\"> and a concise <title> derived from existing headings if a full HTML document is supplied.",
+    "2. Fix color-only cues by adding explicit short status text strictly matching existing meaning (never invent new claims).",
+    "3. Name all icon-only buttons/controls and ensure every modal close control is a real focusable <button type=\"button\">.",
+    "4. Ensure any modal/dialog supports Escape key dismissal (add minimal inline JS only for Escape/close) and never traps keyboard focus.",
+    "5. Use clear semantic landmarks (<header>, <main>, <section>, <footer>) and logical heading order (h1 -> h2 -> h3).",
+    "6. Mark decorative SVGs with aria-hidden=\"true\".",
+    "7. Preserve the original visual design, existing scripts, and existing copy faithfully.",
     "",
     "DETERMINISTIC AXE VIOLATIONS:",
     violationSummary,
@@ -140,7 +159,7 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
     "```",
     "",
     "Respond ONLY with a valid JSON object matching this exact schema (no markdown commentary outside JSON):",
-    `{"summary":"concise 1-sentence summary of fixes","rationale":["bullet 1","bullet 2"],"patchedHtml":"full repaired HTML string"}`,
+    `{"summary":"concise 1-sentence summary of structural fixes","rationale":["bullet 1"],"needsHumanReview":[{"target":"element or attr","suggestion":"inferred text","reason":"why human confirmation is needed"}],"patchedHtml":"full repaired HTML string"}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -306,10 +325,12 @@ export async function POST(
 
   const prompt = buildPatchPrompt(payload);
   const startedAt = Date.now();
+  const tierCascade = turn === 1 ? FAST_TURN1_CASCADE : MODELS.PATCH_CASCADE;
 
   try {
     const runAttempt = async (promptText: string) =>
       runWithModelCascade({
+        models: tierCascade,
         execute: async ({ model, isGemma, tierIndex }) => {
           const modelInput = isGemma ? trimForGemma(promptText) : promptText;
           const interaction = await client.interactions.create({
@@ -320,7 +341,7 @@ export async function POST(
               ? { previous_interaction_id: payload.previousInteractionId }
               : {}),
             ...(!isGemma
-              ? { generation_config: { thinking_level: "medium" as const } }
+              ? { generation_config: { thinking_level: "low" as const } }
               : {}),
           });
           return interaction;
@@ -340,10 +361,19 @@ export async function POST(
     }
 
     const latencyMs = Math.max(1, Date.now() - startedAt);
-    const interactionRecord = cascade.result as { id?: string } | undefined;
+    const interactionRecord = cascade.result as
+      | {
+          id?: string;
+          usage?: { total_output_tokens?: number };
+        }
+      | undefined;
     const interactionId =
       typeof interactionRecord?.id === "string"
         ? interactionRecord.id
+        : undefined;
+    const outputTokens =
+      typeof interactionRecord?.usage?.total_output_tokens === "number"
+        ? interactionRecord.usage.total_output_tokens
         : undefined;
 
     if (!patchOutput) {
@@ -381,8 +411,10 @@ export async function POST(
       model: cascade.model,
       fallbackTier: cascade.fallbackTier,
       latencyMs,
+      outputTokens,
       summary: patchOutput.summary,
       rationale: patchOutput.rationale,
+      needsHumanReview: patchOutput.needsHumanReview,
       patchedHtml: patchOutput.patchedHtml,
       unifiedDiff,
       status: "applied",

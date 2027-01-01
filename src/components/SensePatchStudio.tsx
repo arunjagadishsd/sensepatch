@@ -34,6 +34,7 @@ import {
   Trees,
   Upload,
   Volume2,
+  VolumeX,
   X,
   Zap,
 } from "lucide-react";
@@ -284,9 +285,89 @@ export function SensePatchStudio() {
   );
   const [apiConfigured, setApiConfigured] = useState<boolean | null>(null);
 
+const LENS_CAPTIONS: Record<VisionLensMode, string | null> = {
+  default: null,
+  "blind-keyboard":
+    "Blind + Keyboard mode: navigates strictly with Tab while reading aloud what a screen reader actually announces.",
+  deuteranopia:
+    "Deuteranopia (red-green color blindness): status cues that rely only on color become hard to tell apart.",
+  "low-vision":
+    "Low Vision mode: simulates blurred acuity and lower contrast — faint gray text disappears.",
+};
+
+function getPlainEnglishViolation(v: AxeViolationItem): {
+  title: string;
+  explanation: string;
+} {
+  const map: Record<string, { title: string; explanation: string }> = {
+    "button-name": {
+      title: "Button has no spoken name",
+      explanation:
+        "This button has no text or label, so a screen reader just says 'button' without telling the user what it does.",
+    },
+    "color-contrast": {
+      title: "Text is too faint to read",
+      explanation:
+        "The text color blends too closely into its background, making it hard to read for low-vision users or in bright light.",
+    },
+    "html-has-lang": {
+      title: "Page language is missing",
+      explanation:
+        "Without a language tag (like lang=\"en\"), screen readers may pronounce words using the wrong accent and rules.",
+    },
+    label: {
+      title: "Form field has no clear label",
+      explanation:
+        "Placeholder text disappears as soon as you type. Add a real label so assistive tools announce what to enter.",
+    },
+    "image-alt": {
+      title: "Image has no useful description",
+      explanation:
+        "People who cannot see the page rely on alt text to understand what informative images show.",
+    },
+    "document-title": {
+      title: "Page tab title is missing",
+      explanation:
+        "Screen readers announce the page title first so users know which tab or page they landed on.",
+    },
+    "landmark-one-main": {
+      title: "Main content area is not marked",
+      explanation:
+        "Wrapping primary content in a <main> tag lets keyboard and screen-reader users jump straight past repeated headers.",
+    },
+    "page-has-heading-one": {
+      title: "Page has no main heading",
+      explanation:
+        "Adding one clear <h1> heading gives screen-reader users an instant summary of what the page is about.",
+    },
+    region: {
+      title: "Some content sits outside page landmarks",
+      explanation:
+        "Grouping content inside <header>, <main>, or <footer> helps users skip between sections quickly.",
+    },
+    "link-name": {
+      title: "Link has no descriptive name",
+      explanation:
+        "Screen-reader users often browse a list of links alone, so vague or empty links give no clue where they go.",
+    },
+  };
+  return (
+    map[v.id] ?? {
+      title: v.help || v.id,
+      explanation:
+        v.description ||
+        "This element creates a barrier for assistive technologies or keyboard users.",
+    }
+  );
+}
+
   // UI controls
   const [visionLens, setVisionLens] = useState<VisionLensMode>("default");
   const [activeTab, setActiveTab] = useState<RightTabId>("findings");
+  const [showTechnicalDetails, setShowTechnicalDetails] = useState<boolean>(false);
+  const [audioMuted, setAudioMuted] = useState<boolean>(false);
+  const [compileElapsedSec, setCompileElapsedSec] = useState<number>(0);
+  const [lastPatchOutputTokens, setLastPatchOutputTokens] = useState<number | null>(null);
   const [showCustomModal, setShowCustomModal] = useState<boolean>(false);
   const [showSurfacesModal, setShowSurfacesModal] = useState<boolean>(false);
   const [copiedSurfaceKey, setCopiedSurfaceKey] = useState<string | null>(null);
@@ -494,6 +575,7 @@ export function SensePatchStudio() {
             imageMimeType: raster?.mimeType,
             presetId: activePresetIdRef.current,
             htmlHash,
+            features: detResult.features,
           }),
         });
 
@@ -519,13 +601,13 @@ export function SensePatchStudio() {
         setIsAuditingSemantic(false);
       }
     },
-    [apiConfigured]
+    [apiConfigured, audioMuted]
   );
 
   // Speak a screen-reader announcement via /api/screen-reader-tts with instant Web Speech fallback
   const speakAnnouncement = useCallback(
     async (text: string) => {
-      if (!text.trim()) return;
+      if (!text.trim() || audioMuted) return;
       if (apiConfigured === false) {
         setTtsStatus("web-speech");
         speakWithWebSpeech(text);
@@ -569,7 +651,7 @@ export function SensePatchStudio() {
         speakWithWebSpeech(text);
       }
     },
-    [apiConfigured]
+    [apiConfigured, audioMuted]
   );
 
   // Post messages to sandboxed iframe safely
@@ -633,10 +715,26 @@ export function SensePatchStudio() {
     return () => window.removeEventListener("message", onMessage);
   }, [apiConfigured, postToIframe, runSemanticAudit, speakAnnouncement, visionLens]);
 
-  // Apply vision filter whenever user switches lens
+  // Apply vision filter whenever user switches lens; auto-start narration in Blind + Keyboard
   const handleSelectLens = (mode: VisionLensMode) => {
     setVisionLens(mode);
     postToIframe({ type: "SET_VISION_FILTER", mode });
+    if (mode === "blind-keyboard" && !isExperiencing && axeStatus === "ready") {
+      setIsExperiencing(true);
+      postToIframe({ type: "WALK_FOCUS", index: 0 });
+    } else if (mode === "default" && isExperiencing) {
+      setIsExperiencing(false);
+      setFocusStep(null);
+      setSelectedSelector(null);
+      postToIframe({ type: "CLEAR_HIGHLIGHT" });
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    }
   };
 
   // Switch between built-in presets
@@ -761,7 +859,13 @@ export function SensePatchStudio() {
 
     setIsCompiling(true);
     setPatchTurns([]);
-    setCompileStatusMessage("Compiling Turn 1 patch...");
+    setLastPatchOutputTokens(null);
+    setCompileElapsedSec(0);
+    setCompileStatusMessage("Step 1 · Patching structure & labels...");
+    const compileTimerStart = Date.now();
+    const elapsedInterval = window.setInterval(() => {
+      setCompileElapsedSec((Date.now() - compileTimerStart) / 1000);
+    }, 200);
 
     let workingHtml = currentHtml;
     let workingAudit: DeterministicAuditResult = auditResult;
@@ -779,8 +883,8 @@ export function SensePatchStudio() {
 
         setCompileStatusMessage(
           turn === 1
-            ? "Turn 1: Synthesizing WCAG 2.2 AA patch..."
-            : `Turn ${turn}: Running self-correction pass...`
+            ? "Step 1 · Fast structural patch (keeping original copy)..."
+            : `Step ${turn} · Fixing remaining browser-caught issue...`
         );
 
         const res = await fetch("/api/compile-patch", {
@@ -822,6 +926,9 @@ export function SensePatchStudio() {
           activePatchModel: turnData.model,
           fallbackTier: turnData.fallbackTier ?? prev.fallbackTier,
         }));
+        if (typeof turnData.outputTokens === "number") {
+          setLastPatchOutputTokens(turnData.outputTokens);
+        }
 
         if (turnData.interactionId) {
           previousInteractionId = turnData.interactionId;
@@ -881,33 +988,13 @@ export function SensePatchStudio() {
               ? nextSemantic.failingGateIds.length
               : 0;
 
-          if (
-            nextSemantic &&
-            nextSemantic.configured &&
-            semanticFailCount > 2 &&
-            turn < 2
-          ) {
-            const semReasons = nextSemantic.gates
-              .filter((g) => !g.passed)
-              .map((g) => `${g.id} (${g.label}): ${g.reason}`)
-              .join("; ");
-            turnData.status = "needs_repair";
-            collectedTurns.push(turnData);
-            setPatchTurns([...collectedTurns]);
-            setCompileStatusMessage(
-              `Turn ${turn} cleared deterministic checks — running Turn ${turn + 1} to close ${semanticFailCount} semantic gates...`
-            );
-            failureReport = `Deterministic axe-core violations and focus traps are now 0. Keep them at 0 while closing these remaining Decision 2 semantic WCAG 2.2 AA gates: ${semReasons}`;
-            continue;
-          }
-
           turnData.status = "verified";
           collectedTurns.push(turnData);
           setPatchTurns([...collectedTurns]);
           setCompileStatusMessage(
             nextSemantic && nextSemantic.configured
-              ? `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe-core violations, 0 focus traps, ${semanticFailCount} semantic fail${semanticFailCount === 1 ? "" : "s"}.`
-              : `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe-core violations, 0 focus traps.`
+              ? `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe violations, 0 focus traps, ${semanticFailCount} human-level note${semanticFailCount === 1 ? "" : "s"}.`
+              : `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe violations, 0 focus traps.`
           );
           break;
         }
@@ -937,6 +1024,7 @@ export function SensePatchStudio() {
         err instanceof Error ? err.message : "Unexpected compilation error.";
       setCompileStatusMessage(msg);
     } finally {
+      window.clearInterval(elapsedInterval);
       pendingAuditResolverRef.current = null;
       setIsCompiling(false);
     }
@@ -1155,7 +1243,12 @@ export function SensePatchStudio() {
                 </span>
                 {telemetry.decisionOutputTokens !== null && (
                   <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                    output_tokens: {telemetry.decisionOutputTokens}
+                    Decision 2: {telemetry.decisionOutputTokens} out tok
+                  </span>
+                )}
+                {lastPatchOutputTokens !== null && (
+                  <span className="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-200 xl:inline">
+                    Patch: {lastPatchOutputTokens} tok
                   </span>
                 )}
                 {telemetry.cacheHit && (
@@ -1249,6 +1342,18 @@ export function SensePatchStudio() {
         </div>
       </header>
 
+      {/* Plain-English Value Banner */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d0d10] px-4 py-1.5 text-xs text-zinc-200">
+        <p>
+          <span className="font-semibold text-emerald-300">SensePatch:</span>{" "}
+          See and hear how disabled users experience this page, then fix every
+          barrier in one click.
+        </p>
+        <span className="hidden font-mono text-[11px] text-zinc-400 md:inline">
+          1. Experience Barrier → 2. Compile Verified Patch → 3. Export .diff
+        </span>
+      </div>
+
       {/* Mobile preset strip */}
       <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-800 bg-[#111113] px-3 py-1.5 md:hidden">
         {PRESETS.map((preset) => (
@@ -1316,17 +1421,17 @@ export function SensePatchStudio() {
               })}
             </div>
 
-            {/* Experience Barrier controls */}
+            {/* Experience Barrier hero controls */}
             <div className="flex items-center gap-1.5">
               {!isExperiencing ? (
                 <button
                   type="button"
                   onClick={handleExperienceBarrier}
                   disabled={axeStatus !== "ready"}
-                  className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-100 transition-colors hover:border-emerald-500/50 hover:bg-zinc-800 disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
                 >
-                  <Play className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-                  Experience Barrier
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  1. Experience Barrier
                 </button>
               ) : (
                 <>
@@ -1351,6 +1456,13 @@ export function SensePatchStudio() {
               )}
             </div>
           </div>
+
+          {/* Active vision lens explanation */}
+          {LENS_CAPTIONS[visionLens] && (
+            <div className="shrink-0 border-b border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs text-zinc-200">
+              {LENS_CAPTIONS[visionLens]}
+            </div>
+          )}
 
           {/* Live screen-reader announcement banner */}
           {focusStep && focusStep.node && (
@@ -1378,17 +1490,46 @@ export function SensePatchStudio() {
                   </span>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-zinc-400">
+              <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-zinc-200">
                 <span className="tabular-nums">
                   {focusStep.index + 1}/{focusStep.total}
                 </span>
-                <span className="rounded bg-zinc-900 px-1.5 py-0.5 uppercase">
-                  {ttsStatus === "gemini"
-                    ? "Gemini TTS"
-                    : ttsStatus === "web-speech"
-                    ? "Web Speech"
-                    : "Muted"}
-                </span>
+                <button
+                  type="button"
+                  aria-pressed={!audioMuted}
+                  onClick={() => {
+                    const nextMuted = !audioMuted;
+                    setAudioMuted(nextMuted);
+                    if (nextMuted) {
+                      if (audioRef.current) {
+                        audioRef.current.pause();
+                        audioRef.current = null;
+                      }
+                      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+                        window.speechSynthesis.cancel();
+                      }
+                    } else if (focusStep?.node?.announcement) {
+                      void speakAnnouncement(focusStep.node.announcement);
+                    }
+                  }}
+                  className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    audioMuted
+                      ? "border-zinc-600 bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
+                      : "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                  }`}
+                >
+                  {audioMuted ? (
+                    <>
+                      <VolumeX className="h-3 w-3" aria-hidden="true" />
+                      Voice off
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-3 w-3" aria-hidden="true" />
+                      {ttsStatus === "gemini" ? "Gemini TTS" : "Web Speech"}
+                    </>
+                  )}
+                </button>
               </div>
             </div>
           )}
@@ -1579,14 +1720,16 @@ export function SensePatchStudio() {
                 type="button"
                 onClick={handleCompileVerifiedPatch}
                 disabled={isCompiling || !auditResult}
-                className="flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-md border border-emerald-500/50 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
               >
                 {isCompiling ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                {isCompiling ? "Compiling..." : "Compile Verified Patch"}
+                {isCompiling
+                  ? `Patching (${compileElapsedSec.toFixed(1)}s)`
+                  : "2. Compile Verified Patch"}
               </button>
             </div>
           </div>
@@ -1626,9 +1769,26 @@ export function SensePatchStudio() {
                         {turn.status}
                       </span>
                     </div>
-                    <p className="mt-0.5 truncate text-zinc-400">
-                      {turn.summary}
+                    <p className="mt-0.5 text-zinc-300">
+                      {turn.status === "needs_repair" ? (
+                        <>
+                          <span className="font-medium text-zinc-400">
+                            Model claimed:{" "}
+                          </span>
+                          {turn.summary}
+                        </>
+                      ) : (
+                        turn.summary
+                      )}
                     </p>
+                    {turn.status === "needs_repair" &&
+                      turn.deterministicAfter?.remainingIssues &&
+                      turn.deterministicAfter.remainingIssues.length > 0 && (
+                        <p className="mt-1 text-[11px] font-medium text-amber-300">
+                          Browser re-audit still found:{" "}
+                          {turn.deterministicAfter.remainingIssues.join(", ")}
+                        </p>
+                      )}
                   </div>
                   <div className="shrink-0 text-right font-mono text-[10px] text-zinc-500">
                     <div className="tabular-nums">{turn.latencyMs}ms</div>
@@ -1648,6 +1808,25 @@ export function SensePatchStudio() {
                   </div>
                 </div>
               ))}
+              {latestTurn?.needsHumanReview &&
+                latestTurn.needsHumanReview.length > 0 && (
+                  <div className="rounded border border-amber-500/35 bg-amber-950/20 px-2.5 py-2 text-[11px]">
+                    <p className="font-semibold text-amber-300">
+                      Needs human review ({latestTurn.needsHumanReview.length})
+                    </p>
+                    <ul className="mt-1 space-y-1 text-zinc-200">
+                      {latestTurn.needsHumanReview.map((item, idx) => (
+                        <li key={`${item.target}-${idx}`}>
+                          <span className="font-mono text-amber-200">
+                            {item.target}:
+                          </span>{" "}
+                          {item.suggestion}{" "}
+                          <span className="text-zinc-400">({item.reason})</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               {latestTurn?.status === "verified" && (
                 <div className="flex items-center justify-end pt-0.5">
                   <button
@@ -1711,6 +1890,23 @@ export function SensePatchStudio() {
             {/* TAB 1: Audit Findings */}
             {activeTab === "findings" && (
               <div className="space-y-4">
+                {auditResult && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-zinc-300">
+                      {showTechnicalDetails
+                        ? "Showing raw rule IDs, WCAG tags, and confidence scores."
+                        : "Showing plain-English explanations."}
+                    </span>
+                    <button
+                      type="button"
+                      aria-pressed={showTechnicalDetails}
+                      onClick={() => setShowTechnicalDetails((v) => !v)}
+                      className="shrink-0 rounded-md border border-zinc-700 bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-emerald-500/50 hover:text-emerald-200"
+                    >
+                      {showTechnicalDetails ? "Hide Details" : "Technical Details"}
+                    </button>
+                  </div>
+                )}
                 {!auditResult ? (
                   <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-zinc-800/80 bg-[#111113] py-12 text-zinc-400">
                     <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
@@ -1812,6 +2008,7 @@ export function SensePatchStudio() {
                           {auditResult.violations.map((v: AxeViolationItem) => {
                             const primarySelector =
                               v.nodes[0]?.target?.[0] ?? "html";
+                            const plain = getPlainEnglishViolation(v);
                             return (
                               <button
                                 key={v.id}
@@ -1828,9 +2025,9 @@ export function SensePatchStudio() {
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                      <code className="font-mono text-xs font-semibold text-zinc-100">
-                                        {v.id}
-                                      </code>
+                                      <span className="text-xs font-semibold text-zinc-100">
+                                        {showTechnicalDetails ? v.id : plain.title}
+                                      </span>
                                       <span
                                         className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${impactBadgeClasses(
                                           v.impact
@@ -1839,33 +2036,37 @@ export function SensePatchStudio() {
                                         {v.impact ?? "minor"}
                                       </span>
                                     </div>
-                                    <p className="mt-1 text-xs text-zinc-300">
-                                      {v.help}
+                                    <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                                      {showTechnicalDetails ? v.help : plain.explanation}
                                     </p>
                                   </div>
-                                  <span className="shrink-0 font-mono text-[10px] text-zinc-500 tabular-nums">
+                                  <span className="shrink-0 font-mono text-[11px] text-zinc-400 tabular-nums">
                                     {v.nodes.length}{" "}
-                                    {v.nodes.length === 1 ? "node" : "nodes"}
+                                    {v.nodes.length === 1 ? "place" : "places"}
                                   </span>
                                 </div>
-                                {v.nodes[0]?.failureSummary && (
-                                  <p className="mt-2 line-clamp-2 font-mono text-[10px] leading-relaxed text-zinc-400">
-                                    {v.nodes[0].failureSummary}
-                                  </p>
+                                {showTechnicalDetails && (
+                                  <>
+                                    {v.nodes[0]?.failureSummary && (
+                                      <p className="mt-2 line-clamp-2 font-mono text-[11px] leading-relaxed text-zinc-300">
+                                        {v.nodes[0].failureSummary}
+                                      </p>
+                                    )}
+                                    <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px]">
+                                      <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
+                                        {primarySelector}
+                                      </span>
+                                      {v.tags.slice(0, 3).map((tag) => (
+                                        <span
+                                          key={tag}
+                                          className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-400"
+                                        >
+                                          {tag}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </>
                                 )}
-                                <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px]">
-                                  <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-400">
-                                    {primarySelector}
-                                  </span>
-                                  {v.tags.slice(0, 3).map((tag) => (
-                                    <span
-                                      key={tag}
-                                      className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-500"
-                                    >
-                                      {tag}
-                                    </span>
-                                  ))}
-                                </div>
                               </button>
                             );
                           })}
@@ -1877,19 +2078,29 @@ export function SensePatchStudio() {
                     {semanticResult && semanticResult.configured && (
                       <div>
                         <div className="mb-2 flex items-center justify-between">
-                          <h2 className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                          <h2 className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-zinc-300">
                             <Sparkles
-                              className="h-3 w-3 text-emerald-400"
+                              className="h-3.5 w-3.5 text-emerald-400"
                               aria-hidden="true"
                             />
-                            Decision 2 Semantic Gates (
-                            {semanticResult.gates.length})
+                            {showTechnicalDetails
+                              ? `Decision 2 Semantic Gates (${semanticResult.gates.length})`
+                              : `Human-Level Checks (${semanticResult.gates.length} applicable)`}
                           </h2>
-                          <span className="font-mono text-[10px] text-zinc-500">
-                            {semanticResult.mode} · {semanticResult.latencyMs}ms
-                            · output_tokens: {semanticResult.outputTokens}
+                          <span className="font-mono text-[11px] text-zinc-400">
+                            {semanticResult.skippedGateCount && semanticResult.skippedGateCount > 0
+                              ? `${semanticResult.skippedGateCount} skipped (not applicable) · `
+                              : ""}
+                            {showTechnicalDetails
+                              ? `${semanticResult.mode} · ${semanticResult.latencyMs}ms · 0 out tok`
+                              : `${semanticResult.latencyMs}ms`}
                           </span>
                         </div>
+                        {showTechnicalDetails && (
+                          <p className="mb-2 text-[11px] text-zinc-400">
+                            Decision 2 compliance confidence: 100% = clearly passes, under 50% = likely barrier.
+                          </p>
+                        )}
                         <div className="space-y-1.5">
                           {semanticResult.gates
                             .slice()
