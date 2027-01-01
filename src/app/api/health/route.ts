@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { isGeminiConfigured } from "@/lib/gemini/client";
 import type { HealthResponse } from "@/types/audit";
 
@@ -7,6 +7,12 @@ import type { HealthResponse } from "@/types/audit";
  * Never exposes key length, prefix, or environment variable contents.
  */
 export async function GET(): Promise<NextResponse<HealthResponse>> {
+  try {
+    await connection();
+  } catch {
+    // Allows direct unit testing outside a Next.js request context.
+  }
+
   return NextResponse.json(
     { configured: isGeminiConfigured() },
     { status: 200 },

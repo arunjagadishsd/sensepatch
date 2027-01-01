@@ -22,6 +22,46 @@ function extractAudioFromInteraction(interaction: unknown): ExtractedAudio | nul
   if (!interaction || typeof interaction !== "object") return null;
   const record = interaction as Record<string, unknown>;
 
+  // Official @google/genai v3.12+ Interactions API convenience field
+  if (record.output_audio && typeof record.output_audio === "object") {
+    const audio = record.output_audio as Record<string, unknown>;
+    if (typeof audio.data === "string" && audio.data.length > 0) {
+      return {
+        audioBase64: audio.data,
+        mimeType:
+          typeof audio.mime_type === "string"
+            ? audio.mime_type
+            : typeof audio.mimeType === "string"
+              ? audio.mimeType
+              : "audio/wav",
+      };
+    }
+  }
+
+  // Official @google/genai v3.12+ Interactions API `steps` array
+  if (Array.isArray(record.steps)) {
+    for (const step of record.steps) {
+      if (!step || typeof step !== "object") continue;
+      const s = step as Record<string, unknown>;
+      if (s.type !== "model_output" || !Array.isArray(s.content)) continue;
+      for (const item of s.content) {
+        if (!item || typeof item !== "object") continue;
+        const c = item as Record<string, unknown>;
+        if (c.type === "audio" && typeof c.data === "string" && c.data.length > 0) {
+          return {
+            audioBase64: c.data,
+            mimeType:
+              typeof c.mime_type === "string"
+                ? c.mime_type
+                : typeof c.mimeType === "string"
+                  ? c.mimeType
+                  : "audio/wav",
+          };
+        }
+      }
+    }
+  }
+
   // Direct audio object on interaction
   if (record.audio && typeof record.audio === "object") {
     const audio = record.audio as Record<string, unknown>;
@@ -101,6 +141,61 @@ function extractAudioFromInteraction(interaction: unknown): ExtractedAudio | nul
   return null;
 }
 
+export function ensureBrowserPlayableAudio(
+  audioBase64: string,
+  mimeType: string,
+): ExtractedAudio {
+  const normalizedMime = (mimeType || "audio/wav").trim();
+  const buffer = Buffer.from(audioBase64, "base64");
+
+  // Leave already-framed container formats untouched.
+  if (buffer.length >= 4) {
+    const magic4 = buffer.subarray(0, 4).toString("ascii");
+    if (
+      magic4 === "RIFF" ||
+      magic4 === "OggS" ||
+      magic4 === "fLaC" ||
+      magic4.startsWith("ID3") ||
+      (buffer[0] === 0xff &&
+        (buffer[1] === 0xfb || buffer[1] === 0xf3 || buffer[1] === 0xf2))
+    ) {
+      return {
+        audioBase64,
+        mimeType: normalizedMime,
+      };
+    }
+  }
+
+  // Wrap raw linear PCM (e.g. audio/L16;codec=pcm;rate=24000) in a 44-byte RIFF/WAVE header.
+  const rateMatch = normalizedMime.match(/rate\s*=\s*(\d+)/i);
+  const sampleRate = rateMatch ? Number.parseInt(rateMatch[1], 10) : 24000;
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const dataSize = buffer.length;
+
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16); // PCM subchunk size
+  header.writeUInt16LE(1, 20); // Audio format = PCM (1)
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(dataSize, 40);
+
+  return {
+    audioBase64: Buffer.concat([header, buffer]).toString("base64"),
+    mimeType: "audio/wav",
+  };
+}
+
 export async function POST(
   request: Request,
 ): Promise<NextResponse<ScreenReaderTtsResponse | { error: string }>> {
@@ -149,7 +244,7 @@ export async function POST(
     const interaction = await client.interactions.create({
       model: MODELS.TTS,
       input: text,
-      response_modalities: ["AUDIO"],
+      response_modalities: ["audio"],
       ...(voice
         ? {
             generation_config: {
@@ -175,12 +270,17 @@ export async function POST(
       );
     }
 
+    const playable = ensureBrowserPlayableAudio(
+      extracted.audioBase64,
+      extracted.mimeType,
+    );
+
     return NextResponse.json(
       {
         configured: true,
         model: MODELS.TTS,
-        audioBase64: extracted.audioBase64,
-        mimeType: extracted.mimeType,
+        audioBase64: playable.audioBase64,
+        mimeType: playable.mimeType,
         latencyMs,
       },
       { status: 200 },

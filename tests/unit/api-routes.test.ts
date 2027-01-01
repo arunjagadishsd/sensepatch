@@ -34,7 +34,10 @@ vi.mock("@/lib/gemini/client", () => ({
 import { GET as getHealth } from "@/app/api/health/route";
 import { POST as postAuditSemantic } from "@/app/api/audit-semantic/route";
 import { POST as postCompilePatch } from "@/app/api/compile-patch/route";
-import { POST as postScreenReaderTts } from "@/app/api/screen-reader-tts/route";
+import {
+  ensureBrowserPlayableAudio,
+  POST as postScreenReaderTts,
+} from "@/app/api/screen-reader-tts/route";
 import { WCAG_GATES } from "@/lib/wcag-gates";
 
 function jsonRequest(url: string, body: unknown): Request {
@@ -168,16 +171,11 @@ describe("API routes", () => {
         .mockRejectedValueOnce(err429)
         .mockResolvedValueOnce({
           id: "interaction-fallback-1",
-          outputs: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                summary: "Added lang=en to html element",
-                rationale: ["Resolves WCAG 3.1.1 Language of Page"],
-                patchedHtml,
-              }),
-            },
-          ],
+          output_text: JSON.stringify({
+            summary: "Added lang=en to html element",
+            rationale: ["Resolves WCAG 3.1.1 Language of Page"],
+            patchedHtml,
+          }),
         });
 
       const res = await postCompilePatch(
@@ -193,6 +191,9 @@ describe("API routes", () => {
       expect(body.model).toBe("gemini-4-hydrogen");
       expect(body.unifiedDiff).toContain('lang="en"');
       expect(mockInteractionsCreate.mock.calls.length).toBeGreaterThanOrEqual(2);
+      const firstCallArgs = mockInteractionsCreate.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(firstCallArgs.thinking_level).toBeUndefined();
+      expect(firstCallArgs.generation_config).toEqual({ thinking_level: "medium" });
     });
   });
 
@@ -220,13 +221,12 @@ describe("API routes", () => {
     it("returns base64 audio on mocked 200 success", async () => {
       mockState.configured = true;
       mockInteractionsCreate.mockResolvedValueOnce({
-        outputs: [
-          {
-            type: "audio",
-            data: "UklGRiQAAABXQVZF",
-            mime_type: "audio/wav",
-          },
-        ],
+        id: "v1_tts_test",
+        output_audio: {
+          type: "audio",
+          data: "UklGRiQAAABXQVZF",
+          mime_type: "audio/wav",
+        },
       });
 
       const res = await postScreenReaderTts(
@@ -240,6 +240,28 @@ describe("API routes", () => {
       expect(body.model).toBe("gemini-3.8-flash-tts");
       expect(body.audioBase64).toBe("UklGRiQAAABXQVZF");
       expect(body.mimeType).toBe("audio/wav");
+      const ttsCallArgs = mockInteractionsCreate.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(ttsCallArgs.response_modalities).toEqual(["audio"]);
+    });
+
+    it("wraps raw PCM audio in a 44-byte RIFF/WAVE header", () => {
+      const pcm = Buffer.alloc(160, 0);
+      const wrapped = ensureBrowserPlayableAudio(
+        pcm.toString("base64"),
+        "audio/L16;codec=pcm;rate=24000"
+      );
+      expect(wrapped.mimeType).toBe("audio/wav");
+      const out = Buffer.from(wrapped.audioBase64, "base64");
+      expect(out.length).toBe(44 + pcm.length);
+      expect(out.subarray(0, 4).toString("ascii")).toBe("RIFF");
+      expect(out.subarray(8, 12).toString("ascii")).toBe("WAVE");
+      expect(out.readUInt32LE(24)).toBe(24000);
+    });
+
+    it("leaves existing RIFF/WAVE audio untouched", () => {
+      const wavBase64 = "UklGRiQAAABXQVZF";
+      const unchanged = ensureBrowserPlayableAudio(wavBase64, "audio/wav");
+      expect(unchanged).toEqual({ audioBase64: wavBase64, mimeType: "audio/wav" });
     });
 
     it("falls back cleanly to web_speech on 429", async () => {

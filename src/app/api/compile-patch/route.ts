@@ -131,6 +131,29 @@ function extractTextFromInteraction(interaction: unknown): string {
   if (!interaction || typeof interaction !== "object") return "";
   const record = interaction as Record<string, unknown>;
 
+  // Official @google/genai v3.12+ Interactions API convenience field
+  if (typeof record.output_text === "string" && record.output_text.trim()) {
+    return record.output_text;
+  }
+
+  // Official @google/genai v3.12+ Interactions API `steps` array
+  if (Array.isArray(record.steps)) {
+    const chunks: string[] = [];
+    for (const step of record.steps) {
+      if (!step || typeof step !== "object") continue;
+      const s = step as Record<string, unknown>;
+      if (s.type !== "model_output" || !Array.isArray(s.content)) continue;
+      for (const item of s.content) {
+        if (!item || typeof item !== "object") continue;
+        const c = item as Record<string, unknown>;
+        if (typeof c.text === "string" && c.text.length > 0) {
+          chunks.push(c.text);
+        }
+      }
+    }
+    if (chunks.length > 0) return chunks.join("\n");
+  }
+
   if (typeof record.text === "string" && record.text.trim()) {
     return record.text;
   }
@@ -273,7 +296,9 @@ export async function POST(
             ...(tierIndex === 0 && payload.previousInteractionId
               ? { previous_interaction_id: payload.previousInteractionId }
               : {}),
-            ...(!isGemma ? { thinking_level: "medium" as const } : {}),
+            ...(!isGemma
+              ? { generation_config: { thinking_level: "medium" as const } }
+              : {}),
           });
           return interaction;
         },

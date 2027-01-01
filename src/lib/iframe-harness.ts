@@ -7,6 +7,7 @@ import type {
 export type HarnessInboundMessage =
   | { type: "RUN_AUDIT" }
   | { type: "HIGHLIGHT_SELECTOR"; selector: string }
+  | { type: "CLEAR_HIGHLIGHT" }
   | {
       type: "WALK_FOCUS";
       index?: number;
@@ -701,6 +702,9 @@ const HARNESS_RUNTIME_SCRIPT = `
       runAudit();
     } else if (data.type === "HIGHLIGHT_SELECTOR") {
       handleHighlight(data.selector);
+    } else if (data.type === "CLEAR_HIGHLIGHT") {
+      currentFocusIndex = -1;
+      showHighlight(null, "");
     } else if (data.type === "WALK_FOCUS") {
       handleWalkFocus(data);
     } else if (data.type === "SET_VISION_FILTER") {

@@ -695,8 +695,10 @@ export function SensePatchStudio() {
   const handleStopExperience = () => {
     setIsExperiencing(false);
     setFocusStep(null);
+    setSelectedSelector(null);
     setVisionLens("default");
     postToIframe({ type: "SET_VISION_FILTER", mode: "default" });
+    postToIframe({ type: "CLEAR_HIGHLIGHT" });
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
