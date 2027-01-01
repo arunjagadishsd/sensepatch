@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SensePatch Extension</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <div>
+          <div class="title">SensePatch</div>
+          <div class="subtitle">Live WCAG 2.2 AA Compiler</div>
+        </div>
+      </div>
+      <span id="status-pill" class="pill">Ready</span>
+    </header>
+
+    <section class="actions">
+      <button id="audit-btn" class="btn primary">Audit Active Tab</button>
+      <button id="speak-btn" class="btn secondary" disabled>Speak Barrier</button>
+      <button id="patch-btn" class="btn secondary" disabled>Compile .diff</button>
+    </section>
+
+    <section class="lens-row" aria-label="Sensory vision lenses">
+      <button class="lens-btn active" data-lens="default">Default</button>
+      <button class="lens-btn" data-lens="deuteranopia">Deuteranopia</button>
+      <button class="lens-btn" data-lens="low-vision">Low Vision</button>
+    </section>
+
+    <section id="metrics" class="metrics hidden">
+      <div class="metric">
+        <span class="metric-label">axe Errors</span>
+        <span id="m-axe" class="metric-val err">0</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Focus Traps</span>
+        <span id="m-traps" class="metric-val warn">0</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Semantic Fail</span>
+        <span id="m-sem" class="metric-val warn">—</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Output Tok</span>
+        <span id="m-tok" class="metric-val ok">—</span>
+      </div>
+    </section>
+
+    <section id="findings" class="findings">
+      <div class="empty">
+        Open any site (including JS SPAs or behind logins) and click
+        <strong>Audit Active Tab</strong> to run <code>axe-core</code> +
+        <strong>Gemini Decision 2</strong> multimodal analysis.
+      </div>
+    </section>
+
+    <section id="diff-panel" class="diff-panel hidden">
+      <div class="diff-head">
+        <span>Verified Unified Diff</span>
+        <button id="copy-diff-btn" class="btn tiny">Copy .diff</button>
+      </div>
+      <pre id="diff-out"></pre>
+    </section>
+
+    <footer class="footer">
+      <label class="api-label" for="api-url">API</label>
+      <input
+        id="api-url"
+        type="url"
+        value="https://sensepatch.arunjagadishsd-843.workers.dev"
+      />
+    </footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "SensePatch — Live WCAG 2.2 AA Compiler",
+  "version": "1.0.0",
+  "description": "Audit any real web tab with axe-core + Gemini Decision 2, apply sensory lenses, hear screen-reader barriers, and compile verified .diff patches.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "https://sensepatch.arunjagadishsd-843.workers.dev/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "SensePatch Accessibility Compiler",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}
