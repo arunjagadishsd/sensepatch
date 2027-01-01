@@ -805,6 +805,21 @@ describe("compact accessibility tree landmarks and input annotations", () => {
     expect(audit.compactA11yTree).toContain("landmarks: NONE");
   });
 
+  it("emits clickable-div [NON-SEMANTIC-CLICKABLE] for mouse-only clickable divs", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    h.body.appendChild(
+      createMockElement("div", {
+        id: "reserve-div",
+        text: "Reserve book",
+        attrs: { onclick: "reserve()" },
+      })
+    );
+
+    const audit = runAuditNow(h);
+    expect(audit.compactA11yTree).toContain("clickable-div x1 [NON-SEMANTIC-CLICKABLE]");
+  });
+
   it("retains landmark and input signals while trimming the tree under maxChars", () => {
     const h = createHarnessSandbox();
     h.flushTimers();

@@ -37,6 +37,7 @@ import { POST as postCompilePatch } from "@/app/api/compile-patch/route";
 import {
   ensureBrowserPlayableAudio,
   POST as postScreenReaderTts,
+  resetTtsCooldown,
 } from "@/app/api/screen-reader-tts/route";
 import { WCAG_GATES } from "@/lib/wcag-gates";
 
@@ -57,6 +58,7 @@ describe("API routes", () => {
     mockState.configured = false;
     mockDecisionsCreate.mockReset();
     mockInteractionsCreate.mockReset();
+    resetTtsCooldown();
   });
 
   describe("GET /api/health", () => {
@@ -514,6 +516,42 @@ describe("API routes", () => {
       expect(ids).not.toContain("icon_controls_named");
       expect(body.skippedGateCount).toBeGreaterThanOrEqual(18);
     });
+
+    it("skips action-affordance and icon gates on static pages and attaches clickable-div evidence", async () => {
+      mockState.configured = true;
+      mockDecisionsCreate.mockResolvedValueOnce({
+        answers: {
+          icon_interactive_semantics: { noul: 0.2, confidence: 0.9 },
+        },
+        usage: { total_input_tokens: 340, total_output_tokens: 0 },
+      });
+
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: "landmarks: header, main, footer\nclickable-div x1 [NON-SEMANTIC-CLICKABLE]",
+          htmlHash: "unit-test-static-and-clickable-hash-1",
+          features: {
+            hasForms: false,
+            hasModals: false,
+            hasImages: false,
+            hasLinks: false,
+            hasDeadlines: false,
+            hasColorDots: false,
+            hasInteractiveControls: false,
+          },
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await readJson<{
+        gates: { id: string; evidence?: string }[];
+      }>(res);
+      const ids = body.gates.map((g) => g.id);
+      expect(ids).not.toContain("hierarchy_action_affordance");
+      expect(ids).not.toContain("icon_controls_named");
+      expect(ids).not.toContain("icon_no_deceptive_affordance");
+      const interactiveGate = body.gates.find((g) => g.id === "icon_interactive_semantics");
+      expect(interactiveGate?.evidence).toContain("clickable-div x1 [NON-SEMANTIC-CLICKABLE]");
+    });
   });
 
   describe("POST /api/screen-reader-tts", () => {
@@ -535,6 +573,35 @@ describe("API routes", () => {
         jsonRequest("http://localhost:3000/api/screen-reader-tts", {})
       );
       expect(res.status).toBe(400);
+    });
+
+    it("enters cooldown after 429 so subsequent TTS calls fail over immediately without calling Gemini again", async () => {
+      mockState.configured = true;
+      mockInteractionsCreate.mockRejectedValueOnce(
+        Object.assign(new Error("429 Rate limit exceeded per day"), { status: 429 })
+      );
+
+      const res1 = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", {
+          text: "First phrase triggers 429 cooldown",
+        })
+      );
+      const body1 = await readJson<{ fallback?: string; configured: boolean }>(res1);
+      expect(body1.configured).toBe(true);
+      expect(body1.fallback).toBe("web_speech");
+      expect(mockInteractionsCreate).toHaveBeenCalledTimes(1);
+
+      const start = Date.now();
+      const res2 = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", {
+          text: "Second phrase skips Gemini immediately",
+        })
+      );
+      const elapsed = Date.now() - start;
+      const body2 = await readJson<{ fallback?: string; latencyMs?: number }>(res2);
+      expect(body2.fallback).toBe("web_speech");
+      expect(mockInteractionsCreate).toHaveBeenCalledTimes(1);
+      expect(elapsed).toBeLessThan(100);
     });
 
     it("returns base64 audio on mocked 200 success", async () => {

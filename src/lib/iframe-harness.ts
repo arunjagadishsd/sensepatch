@@ -461,15 +461,36 @@ const HARNESS_RUNTIME_SCRIPT = `
     });
     var tabTarget = focusables.length > 0 ? focusables[focusables.length - 1] : modal;
     var attemptedFocusEl = null;
+    var activeElementShadowed = false;
+    var origActiveElementDesc = null;
     withSuppressedFocus(function () {
       var suppressedFocus = HTMLElement.prototype.focus;
       HTMLElement.prototype.focus = function () {
         attemptedFocusEl = this;
       };
       try {
+        origActiveElementDesc = Object.getOwnPropertyDescriptor(document, "activeElement");
+        Object.defineProperty(document, "activeElement", {
+          configurable: true,
+          get: function () {
+            return tabTarget;
+          }
+        });
+        activeElementShadowed = true;
+      } catch (err) {}
+      try {
         tabTarget.dispatchEvent(tabEvent);
       } catch (err) {}
       finally {
+        if (activeElementShadowed) {
+          try {
+            if (origActiveElementDesc) {
+              Object.defineProperty(document, "activeElement", origActiveElementDesc);
+            } else {
+              delete document.activeElement;
+            }
+          } catch (err) {}
+        }
         HTMLElement.prototype.focus = suppressedFocus;
       }
     });
@@ -856,6 +877,29 @@ const HARNESS_RUNTIME_SCRIPT = `
       }
     }
 
+    var nonSemanticEls = document.querySelectorAll("div, span, p, li");
+    var nonSemanticClickableCount = 0;
+    for (var ns = 0; ns < nonSemanticEls.length; ns++) {
+      var nEl = nonSemanticEls[ns];
+      if (isOverlayNode(nEl) || !isVisible(nEl)) continue;
+      var nRole = (nEl.getAttribute("role") || "").trim().toLowerCase();
+      if (nRole === "button" || nRole === "link" || nRole === "tab" || nRole === "menuitem" || nRole === "option" || nRole === "checkbox" || nRole === "radio") continue;
+      var nTab = nEl.getAttribute("tabindex");
+      if (nTab === "0") continue;
+      var hasClickAttr = nEl.hasAttribute("onclick") || nEl.hasAttribute("data-action");
+      var styleAttr = (nEl.getAttribute("style") || "").toLowerCase();
+      var computedCursor = "";
+      try {
+        computedCursor = (window.getComputedStyle(nEl).cursor || "").toLowerCase();
+      } catch (err) {}
+      if (hasClickAttr || styleAttr.indexOf("cursor:pointer") !== -1 || styleAttr.indexOf("cursor: pointer") !== -1 || computedCursor === "pointer") {
+        nonSemanticClickableCount++;
+      }
+    }
+    if (nonSemanticClickableCount > 0) {
+      lines.push("clickable-div x" + nonSemanticClickableCount + " [NON-SEMANTIC-CLICKABLE]");
+    }
+
     for (var t = 0; t < focusTraps.length; t++) {
       var trap = focusTraps[t];
       lines.push(
@@ -1018,6 +1062,7 @@ const HARNESS_RUNTIME_SCRIPT = `
       hasLinks: document.querySelectorAll("a[href]").length > 0,
       hasDeadlines: /\\b(deadline|due|cutoff|expires|by\\s+\\d|before\\s+\\d|business\\s+day)\\b/i.test(bodyText),
       hasColorDots: document.querySelectorAll('[class*="dot-"], [class*="status-dot"]').length > 0,
+      hasInteractiveControls: document.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [onclick], [data-action]').length > 0,
       hasImagePlaceholder: hasImagePlaceholder,
       hasHeadingPlaceholder: hasHeadingPlaceholder,
       hasLinkPlaceholder: hasLinkPlaceholder,

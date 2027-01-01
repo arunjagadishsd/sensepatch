@@ -439,6 +439,12 @@ const PLACEHOLDER_SKIPPED_GATES: Record<string, keyof DocumentFeatureFlags> = {
   icon_controls_named: "hasButtonPlaceholder",
 };
 
+const INTERACTIVE_ONLY_GATES = new Set<string>([
+  "hierarchy_action_affordance",
+  "icon_controls_named",
+  "icon_no_deceptive_affordance",
+]);
+
 /**
  * Filters WCAG_GATES down to checks that actually apply to the audited document.
  * When `features` is omitted, returns all 28 gates (backward-compatible default).
@@ -450,6 +456,12 @@ export function getApplicableGates(
   return WCAG_GATES.filter((gate) => {
     const req = gate.requiresFeature ?? GATE_FEATURE_REQUIREMENTS[gate.id];
     if (req && !features[req]) return false;
+    if (
+      features.hasInteractiveControls === false &&
+      INTERACTIVE_ONLY_GATES.has(gate.id)
+    ) {
+      return false;
+    }
     const placeholderFlag = PLACEHOLDER_SKIPPED_GATES[gate.id];
     if (placeholderFlag && features[placeholderFlag]) return false;
     return true;

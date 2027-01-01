@@ -80,6 +80,7 @@ export interface DocumentFeatureFlags {
   hasLinks: boolean;
   hasDeadlines: boolean;
   hasColorDots: boolean;
+  hasInteractiveControls?: boolean;
   hasImagePlaceholder?: boolean;
   hasHeadingPlaceholder?: boolean;
   hasLinkPlaceholder?: boolean;

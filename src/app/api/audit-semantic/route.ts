@@ -37,6 +37,7 @@ const AuditSemanticRequestSchema = z.object({
       hasLinks: z.boolean(),
       hasDeadlines: z.boolean(),
       hasColorDots: z.boolean(),
+      hasInteractiveControls: z.boolean().optional(),
       hasImagePlaceholder: z.boolean().optional(),
       hasHeadingPlaceholder: z.boolean().optional(),
       hasLinkPlaceholder: z.boolean().optional(),
@@ -85,6 +86,7 @@ interface TreeSignals {
   modalNonfocusableClose: string[];
   placeholderOnlyFields: string[];
   labeledFields: string[];
+  nonSemanticClickables: string[];
   rawUrlLinks: string[];
   duplicateGenericLink?: string;
 }
@@ -105,6 +107,7 @@ function extractTreeSignals(tree: string): TreeSignals {
     modalNonfocusableClose: [],
     placeholderOnlyFields: [],
     labeledFields: [],
+    nonSemanticClickables: [],
     rawUrlLinks: [],
   };
 
@@ -140,6 +143,9 @@ function extractTreeSignals(tree: string): TreeSignals {
     }
     if (/\[placeholder-only\]/i.test(rawLine)) {
       signals.placeholderOnlyFields.push(line);
+    }
+    if (/\[non-semantic-clickable\]/i.test(rawLine)) {
+      signals.nonSemanticClickables.push(line);
     }
     if (/^img\b/i.test(rawLine)) {
       if (/\[no-alt\]/i.test(rawLine)) signals.noAltImages.push(line);
@@ -211,6 +217,9 @@ function attachGateEvidence(
       break;
     case "icon_controls_named":
       evidence = observed(signals.namelessControls[0]);
+      break;
+    case "icon_interactive_semantics":
+      evidence = observed(signals.nonSemanticClickables[0]);
       break;
     case "focus_no_modal_trap":
       evidence = observed(signals.modalTraps[0]);

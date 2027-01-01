@@ -719,6 +719,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   // Refs
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsAudioCacheRef = useRef<
+    Map<string, { audioBase64: string; mimeType: string; model: string }>
+  >(new Map());
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsDebounceRef = useRef<number | null>(null);
   const telemetryContainerRef = useRef<HTMLDivElement | null>(null);
   const telemetryButtonRef = useRef<HTMLButtonElement | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
@@ -1040,109 +1045,173 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   // Speak a screen-reader announcement via /api/screen-reader-tts with instant Web Speech fallback
   const speakAnnouncement = useCallback(
     async (text: string) => {
-      if (!text.trim() || audioMutedRef.current) return;
+      const normalized = text.trim();
+      if (!normalized || audioMutedRef.current) return;
       const requestId = ++ttsRequestIdRef.current;
+
+      if (ttsDebounceRef.current !== null) {
+        window.clearTimeout(ttsDebounceRef.current);
+        ttsDebounceRef.current = null;
+      }
+      if (ttsAbortRef.current) {
+        ttsAbortRef.current.abort();
+        ttsAbortRef.current = null;
+      }
+
       if (apiConfigured === false) {
         setTtsStatus("web-speech");
-        speakWithWebSpeech(text);
+        speakWithWebSpeech(normalized);
         return;
       }
 
-      const requestStartedAt = Date.now();
-      let traceRecorded = false;
-      try {
-        const res = await fetch("/api/screen-reader-tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
-        });
-        if (!res.ok) {
+      const cachedAudio = ttsAudioCacheRef.current.get(normalized);
+      if (cachedAudio) {
+        setTtsStatus("gemini");
+        setLastTtsModel(cachedAudio.model);
+        const played = await playBase64Audio(
+          cachedAudio.audioBase64,
+          cachedAudio.mimeType,
+          audioRef
+        );
+        if (
+          !played &&
+          !audioMutedRef.current &&
+          requestId === ttsRequestIdRef.current
+        ) {
+          setTtsStatus("web-speech");
+          speakWithWebSpeech(normalized);
+        }
+        return;
+      }
+
+      ttsDebounceRef.current = window.setTimeout(async () => {
+        ttsDebounceRef.current = null;
+        if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
+          return;
+        }
+        const controller = new AbortController();
+        ttsAbortRef.current = controller;
+        const safetyTimer = window.setTimeout(() => controller.abort(), 5500);
+        const requestStartedAt = Date.now();
+        let traceRecorded = false;
+        try {
+          const res = await fetch("/api/screen-reader-tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: normalized }),
+            signal: controller.signal,
+          });
+          window.clearTimeout(safetyTimer);
+          if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
+          if (!res.ok) {
+            traceRecorded = true;
+            recordExecutionTrace({
+              endpoint: "/api/screen-reader-tts",
+              model: null,
+              inputTokens: null,
+              outputTokens: null,
+              latencyMs: Date.now() - requestStartedAt,
+              cacheHit: false,
+              fallbackTier: "web-speech",
+              status: "error",
+            });
+            if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
+              return;
+            }
+            setTtsStatus("web-speech");
+            speakWithWebSpeech(normalized);
+            return;
+          }
+          const data = (await res.json()) as ScreenReaderTtsResponse;
+          const ttsFallback =
+            data.fallback ??
+            (!data.audioBase64 || !data.mimeType ? "web_speech" : null);
           traceRecorded = true;
           recordExecutionTrace({
             endpoint: "/api/screen-reader-tts",
-            model: null,
+            model: data.model ?? null,
             inputTokens: null,
             outputTokens: null,
-            latencyMs: Date.now() - requestStartedAt,
+            latencyMs:
+              typeof data.latencyMs === "number"
+                ? data.latencyMs
+                : Date.now() - requestStartedAt,
             cacheHit: false,
-            fallbackTier: "web-speech",
-            status: "error",
+            fallbackTier: ttsFallback,
+            status:
+              data.configured === false
+                ? "unconfigured"
+                : ttsFallback
+                ? "fallback"
+                : "ok",
           });
           if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
             return;
           }
-          setTtsStatus("web-speech");
-          speakWithWebSpeech(text);
-          return;
-        }
-        const data = (await res.json()) as ScreenReaderTtsResponse;
-        const ttsFallback =
-          data.fallback ??
-          (!data.audioBase64 || !data.mimeType ? "web_speech" : null);
-        traceRecorded = true;
-        recordExecutionTrace({
-          endpoint: "/api/screen-reader-tts",
-          model: data.model ?? null,
-          inputTokens: null,
-          outputTokens: null,
-          latencyMs:
-            typeof data.latencyMs === "number"
-              ? data.latencyMs
-              : Date.now() - requestStartedAt,
-          cacheHit: false,
-          fallbackTier: ttsFallback,
-          status:
-            data.configured === false
-              ? "unconfigured"
-              : ttsFallback
-              ? "fallback"
-              : "ok",
-        });
-        if (audioMutedRef.current || requestId !== ttsRequestIdRef.current) {
-          return;
-        }
-        if (data.audioBase64 && data.mimeType) {
-          setTtsStatus("gemini");
-          setLastTtsModel(data.model ?? "gemini-3.8-flash-tts");
-          setTelemetry((prev) => ({
-            ...prev,
-            ttsModel: data.model ?? "gemini-3.8-flash-tts",
-          }));
-          const played = await playBase64Audio(
-            data.audioBase64,
-            data.mimeType,
-            audioRef
-          );
-          if (
-            !played &&
-            !audioMutedRef.current &&
-            requestId === ttsRequestIdRef.current
-          ) {
+          if (data.audioBase64 && data.mimeType) {
+            const resolvedModel = data.model ?? "gemini-3.8-flash-tts";
+            if (ttsAudioCacheRef.current.size >= 64) {
+              const firstKey = ttsAudioCacheRef.current.keys().next().value;
+              if (firstKey !== undefined) {
+                ttsAudioCacheRef.current.delete(firstKey);
+              }
+            }
+            ttsAudioCacheRef.current.set(normalized, {
+              audioBase64: data.audioBase64,
+              mimeType: data.mimeType,
+              model: resolvedModel,
+            });
+            setTtsStatus("gemini");
+            setLastTtsModel(resolvedModel);
+            setTelemetry((prev) => ({
+              ...prev,
+              ttsModel: resolvedModel,
+            }));
+            const played = await playBase64Audio(
+              data.audioBase64,
+              data.mimeType,
+              audioRef
+            );
+            if (
+              !played &&
+              !audioMutedRef.current &&
+              requestId === ttsRequestIdRef.current
+            ) {
+              setTtsStatus("web-speech");
+              speakWithWebSpeech(normalized);
+            }
+          } else {
             setTtsStatus("web-speech");
-            speakWithWebSpeech(text);
+            speakWithWebSpeech(normalized);
           }
-        } else {
-          setTtsStatus("web-speech");
-          speakWithWebSpeech(text);
+        } catch (err) {
+          window.clearTimeout(safetyTimer);
+          if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
+          if (
+            err instanceof DOMException &&
+            err.name === "AbortError" &&
+            requestId !== ttsRequestIdRef.current
+          ) {
+            return;
+          }
+          if (!traceRecorded) {
+            recordExecutionTrace({
+              endpoint: "/api/screen-reader-tts",
+              model: null,
+              inputTokens: null,
+              outputTokens: null,
+              latencyMs: Date.now() - requestStartedAt,
+              cacheHit: false,
+              fallbackTier: "web-speech",
+              status: "fallback",
+            });
+          }
+          if (!audioMutedRef.current && requestId === ttsRequestIdRef.current) {
+            setTtsStatus("web-speech");
+            speakWithWebSpeech(normalized);
+          }
         }
-      } catch {
-        if (!traceRecorded) {
-          recordExecutionTrace({
-            endpoint: "/api/screen-reader-tts",
-            model: null,
-            inputTokens: null,
-            outputTokens: null,
-            latencyMs: Date.now() - requestStartedAt,
-            cacheHit: false,
-            fallbackTier: "web-speech",
-            status: "error",
-          });
-        }
-        if (!audioMutedRef.current && requestId === ttsRequestIdRef.current) {
-          setTtsStatus("web-speech");
-          speakWithWebSpeech(text);
-        }
-      }
+      }, 220);
     },
     [apiConfigured, recordExecutionTrace]
   );
@@ -1281,6 +1350,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setOriginalHtml(preset.html);
     setCurrentHtml(preset.html);
     setSourceDraft(preset.html);
+    setAuditResult(null);
     setPatchTurns([]);
     setSemanticResult(null);
     setCompileStatusMessage(null);
@@ -1293,7 +1363,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       resetWalkerState({ resetLensToDefault: true });
       setCurrentHtml(originalHtml);
       setSourceDraft(originalHtml);
+      setAuditResult(null);
       setPatchTurns([]);
+      setSemanticResult(null);
       setCompileStatusMessage(null);
       lastSemanticHashRef.current = "";
       return;
@@ -1309,6 +1381,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setOriginalHtml(trimmed);
     setCurrentHtml(trimmed);
     setSourceDraft(trimmed);
+    setAuditResult(null);
     setPatchTurns([]);
     setSemanticResult(null);
     setCompileStatusMessage(null);
@@ -1787,6 +1860,14 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       standard: "WCAG 2.2 AA / ADA Title II",
       generatedAt: new Date().toISOString(),
       presetId: activePresetId,
+      verificationScope: {
+        automatedAxeRules: true,
+        behavioralModalProbing: true,
+        aiSemanticHeuristics: Boolean(semanticResult?.configured),
+        manualScreenReaderTesting: false,
+      },
+      scopeDisclaimer:
+        "Verifies automated WCAG 2.2 AA rules, synthetic modal keyboard probing, and AI semantic heuristics. Does not constitute full legal WCAG 2.2 AA or ADA conformance without manual human and assistive-technology review.",
       deterministicAudit: auditResult
         ? {
             durationMs: auditResult.durationMs,
@@ -1816,6 +1897,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             configured: semanticResult.configured,
             model: semanticResult.model,
             mode: semanticResult.mode,
+            classifierMode: "zero-output-token-classifier",
+            inputTokens: semanticResult.inputTokens,
             outputTokens: semanticResult.outputTokens,
             cacheHit: semanticResult.cacheHit,
             failingGateIds: semanticResult.failingGateIds,
@@ -2119,9 +2202,17 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                             </span>
                           </span>
                           <span className="tabular-nums">
+                            inTok:{" "}
+                            <span className="text-zinc-200">
+                              {entry.inputTokens ?? "—"}
+                            </span>
+                          </span>
+                          <span className="tabular-nums">
                             outTok:{" "}
                             <span className="text-zinc-200">
-                              {entry.outputTokens ?? "—"}
+                              {entry.endpoint === "/api/audit-semantic"
+                                ? "0 (classifier)"
+                                : entry.outputTokens ?? "—"}
                             </span>
                           </span>
                           <span className="tabular-nums">
@@ -2143,7 +2234,10 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                           <span className="col-span-2 truncate">
                             interactionId:{" "}
                             <span className="text-zinc-200">
-                              {entry.interactionId ?? "—"}
+                              {entry.interactionId ??
+                                (entry.endpoint === "/api/audit-semantic"
+                                  ? "decision-classifier"
+                                  : "—")}
                             </span>
                           </span>
                           <span className="col-span-2 truncate">

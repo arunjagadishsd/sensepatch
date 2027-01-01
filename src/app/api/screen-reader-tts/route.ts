@@ -14,6 +14,15 @@ const ScreenReaderTtsRequestSchema = z.object({
   voice: z.string().max(64).optional(),
 });
 
+const TTS_TIMEOUT_MS = 4500;
+let ttsCooldownUntil = 0;
+let ttsCooldownReason = "";
+
+export function resetTtsCooldown(): void {
+  ttsCooldownUntil = 0;
+  ttsCooldownReason = "";
+}
+
 function sanitizeErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : "TTS synthesis failed.";
   return raw.replace(/AIza[0-9A-Za-z_-]{10,}/g, "[REDACTED]").slice(0, 240);
@@ -271,10 +280,26 @@ export async function POST(
     ));
   }
 
+  if (Date.now() < ttsCooldownUntil) {
+    return withCors(NextResponse.json(
+      {
+        configured: true,
+        model: MODELS.TTS,
+        latencyMs: 1,
+        fallback: "web_speech",
+        reason:
+          ttsCooldownReason ||
+          "Gemini TTS quota cooldown active; using instant browser speech.",
+      },
+      { status: 200 },
+    ));
+  }
+
   const startedAt = Date.now();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const interaction = await client.interactions.create({
+    const createPromise = client.interactions.create({
       model: MODELS.TTS,
       input: text,
       response_modalities: ["audio"],
@@ -286,6 +311,15 @@ export async function POST(
           }
         : {}),
     });
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(new Error(`Gemini TTS timed out after ${TTS_TIMEOUT_MS}ms`));
+      }, TTS_TIMEOUT_MS);
+    });
+
+    const interaction = await Promise.race([createPromise, timeoutPromise]);
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
 
     const latencyMs = Math.max(1, Date.now() - startedAt);
     const extracted = extractAudioFromInteraction(interaction);
@@ -319,14 +353,28 @@ export async function POST(
     setCachedValue(cacheKey, responsePayload);
     return withCors(NextResponse.json(responsePayload, { status: 200 }));
   } catch (err) {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
     const latencyMs = Math.max(1, Date.now() - startedAt);
+    const reason = sanitizeErrorMessage(err);
+    const statusCode =
+      err && typeof err === "object" && "status" in err
+        ? (err as { status?: number }).status
+        : undefined;
+    const isQuotaOrRateLimit =
+      statusCode === 429 || /429|rate limit|quota/i.test(reason);
+    const isTimeout = /timed out/i.test(reason);
+    if (isQuotaOrRateLimit || isTimeout) {
+      const isDailyQuota = /per day|daily/i.test(reason);
+      ttsCooldownUntil = Date.now() + (isDailyQuota ? 10 * 60_000 : 60_000);
+      ttsCooldownReason = reason;
+    }
     return withCors(NextResponse.json(
       {
         configured: true,
         model: MODELS.TTS,
         latencyMs,
         fallback: "web_speech",
-        reason: sanitizeErrorMessage(err),
+        reason,
       },
       { status: 200 },
     ));
