@@ -1,0 +1,23 @@
+name: SensePatch WCAG 2.2 AA Audit
+
+on:
+  pull_request:
+    paths:
+      - "**.html"
+
+jobs:
+  sensepatch-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Audit HTML files with SensePatch
+        env:
+          SENSEPATCH_API_URL: https://sensepatch.arunjagadishsd-843.workers.dev
+        run: |
+          for file in $(git diff --name-only origin/${{ github.base_ref }}...HEAD | grep '\.html$' || true); do
+            echo "Auditing $file..."
+            node cli/sensepatch.mjs audit "$file" --fail-on-error
+          done

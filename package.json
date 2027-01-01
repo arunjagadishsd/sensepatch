@@ -2,6 +2,10 @@
   "name": "sensepatch",
   "version": "0.1.0",
   "private": true,
+  "bin": {
+    "sensepatch": "./cli/sensepatch.mjs",
+    "sensepatch-mcp": "./mcp/server.mjs"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
