@@ -107,6 +107,34 @@ export interface ModalVerificationCheck {
   noEscapeTrap: boolean;
 }
 
+export interface FunctionalSnapshot {
+  formCount: number;
+  buttonCount: number;
+  linkCount: number;
+  modalCount: number;
+  headingCount: number;
+  visibleWordCount: number;
+  runtimeErrorCount: number;
+  runtimeErrors: string[];
+  modalTriggerOpensModal: boolean;
+}
+
+export interface FunctionalRegressionChecks {
+  runtimeErrorsClear: boolean;
+  formCountPreserved: boolean;
+  buttonCountPreserved: boolean;
+  modalCountPreserved: boolean;
+  visibleWordCountPreserved: boolean;
+}
+
+export interface FunctionalRegressionCheck {
+  passed: boolean;
+  runtimeErrors: string[];
+  baseline: FunctionalSnapshot;
+  after: FunctionalSnapshot;
+  checks: FunctionalRegressionChecks;
+}
+
 export interface DeterministicAuditResult {
   timestamp: string;
   durationMs: number;
@@ -121,6 +149,8 @@ export interface DeterministicAuditResult {
   htmlLangMissing: boolean;
   features?: DocumentFeatureFlags;
   modalVerification?: ModalVerificationCheck[];
+  runtimeErrors?: string[];
+  functionalSnapshot?: FunctionalSnapshot;
   error?: string;
 }
 

@@ -311,9 +311,17 @@ function createHarnessSandbox(
     },
   };
 
-  const windowObj = {
+  const windowObj: {
+    innerWidth: number;
+    innerHeight: number;
+    onerror: ((message?: string, source?: string) => boolean) | null;
+    parent: { postMessage: (msg: { type: string; payload?: Record<string, unknown> }) => void };
+    getComputedStyle: (el: MockEl) => { display: string; visibility: string; opacity: string };
+    addEventListener: (type: string, fn: (ev: unknown) => void) => void;
+  } = {
     innerWidth: 1280,
     innerHeight: 800,
+    onerror: null,
     parent: {
       postMessage: (msg: { type: string; payload?: Record<string, unknown> }) => {
         postedMessages.push(msg);
@@ -397,6 +405,15 @@ function createHarnessSandbox(
     getFocusCalls: () => focusCalls,
     sendMessage,
     flushTimers,
+    emitWindowError: (message: string, filename?: string, target?: MockEl) => {
+      const ev = { message, filename, target };
+      for (const fn of windowListeners.error || []) {
+        fn(ev);
+      }
+    },
+    triggerWindowOnerror: (message: string, source?: string) => {
+      windowObj.onerror?.(message, source);
+    },
     dispatchWindowKeydown: (init: { key: string; isTrusted?: boolean; shiftKey?: boolean }) => {
       let prevented = false;
       const ev = {
@@ -628,6 +645,18 @@ interface AuditPayloadShape {
   hasModalOpen: boolean;
   compactA11yTree: string;
   estimatedA11yTokens: number;
+  runtimeErrors?: string[];
+  functionalSnapshot?: {
+    formCount: number;
+    buttonCount: number;
+    linkCount: number;
+    modalCount: number;
+    headingCount: number;
+    visibleWordCount: number;
+    runtimeErrorCount: number;
+    runtimeErrors: string[];
+    modalTriggerOpensModal: boolean;
+  };
 }
 
 function openModalThroughWalker(h: ReturnType<typeof createHarnessSandbox>) {
@@ -983,6 +1012,64 @@ describe("voice command matching and activation", () => {
     });
     h.flushTimers();
     expect(h.getModalOpen()).toBe(false);
+  });
+
+  it("reports functionalSnapshot counts and safely verifies a modal trigger then restores it", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    h.body.appendChild(createMockElement("form", { id: "aid-form" }));
+    h.body.appendChild(createMockElement("a", { id: "docs-link", attrs: { href: "#docs" }, text: "Docs" }));
+    h.body.appendChild(createMockElement("h1", { id: "page-title", text: "Utility Aid" }));
+    h.body.textContent = "Apply for utility assistance today";
+
+    const audit = runAuditNow(h);
+    expect(audit.functionalSnapshot).toMatchObject({
+      formCount: 1,
+      linkCount: 1,
+      modalCount: 1,
+      headingCount: 1,
+      visibleWordCount: 5,
+      runtimeErrorCount: 0,
+      runtimeErrors: [],
+      modalTriggerOpensModal: true,
+    });
+    expect(audit.functionalSnapshot!.buttonCount).toBeGreaterThanOrEqual(7);
+    expect(h.getModalOpen()).toBe(false);
+    expect(h.getFocusCalls()).toBe(0);
+  });
+
+  it("captures runtime errors from onerror/error listeners and ignores overlay noise", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    h.emitWindowError("TypeError: app broke", "https://example.test/app.js");
+    h.triggerWindowOnerror("ReferenceError: missing helper", "https://example.test/app.js");
+    const overlay = createMockElement("div", {
+      attrs: { "data-sensepatch-overlay": "highlight-box" },
+    });
+    h.emitWindowError("Failed to load overlay resource", undefined, overlay);
+
+    const audit = runAuditNow(h);
+    expect(audit.runtimeErrors).toEqual([
+      "TypeError: app broke",
+      "ReferenceError: missing helper",
+    ]);
+    expect(audit.functionalSnapshot?.runtimeErrorCount).toBe(2);
+    expect(audit.functionalSnapshot?.runtimeErrors).toEqual([
+      "TypeError: app broke",
+      "ReferenceError: missing helper",
+    ]);
+  });
+
+  it("injects early runtime error capture before user HTML scripts", () => {
+    const html =
+      '<!DOCTYPE html><html><head><script>window.__userScriptRan = true;</script></head><body><button>Go</button></body></html>';
+    const srcdoc = buildSandboxedSrcdoc(html, "/* axe stub */");
+    const captureIdx = srcdoc.indexOf('data-sensepatch-overlay="runtime-capture"');
+    const userScriptIdx = srcdoc.indexOf("window.__userScriptRan = true;");
+    expect(captureIdx).toBeGreaterThan(-1);
+    expect(userScriptIdx).toBeGreaterThan(-1);
+    expect(captureIdx).toBeLessThan(userScriptIdx);
+    expect(srcdoc).toContain("window.__sensepatchRuntimeErrors");
   });
 
   it("highlights inputs and focuses them under suppressed focus without clicking", () => {

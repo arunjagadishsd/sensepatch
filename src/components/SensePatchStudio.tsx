@@ -47,6 +47,8 @@ import type {
   ExecutionTraceEntry,
   FocusStepPayload,
   FocusTrapFinding,
+  FunctionalRegressionCheck,
+  FunctionalSnapshot,
   HealthResponse,
   NeedsHumanReviewItem,
   PatchCompileTurn,
@@ -94,6 +96,27 @@ const LENS_OPTIONS: {
     icon: AlertTriangle,
   },
 ];
+
+function buildFunctionalRegressionCheck(
+  baseline: FunctionalSnapshot,
+  after: FunctionalSnapshot
+): FunctionalRegressionCheck {
+  const checks = {
+    runtimeErrorsClear: after.runtimeErrorCount === 0,
+    formCountPreserved: after.formCount >= baseline.formCount,
+    buttonCountPreserved: after.buttonCount >= baseline.buttonCount,
+    modalCountPreserved: after.modalCount >= baseline.modalCount,
+    visibleWordCountPreserved:
+      after.visibleWordCount >= Math.floor(baseline.visibleWordCount * 0.7),
+  };
+  return {
+    passed: Object.values(checks).every(Boolean),
+    runtimeErrors: after.runtimeErrors ?? [],
+    baseline,
+    after,
+    checks,
+  };
+}
 
 function computeSimpleHash(input: string): string {
   let h = 2166136261;
@@ -687,6 +710,10 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     useState<DeterministicAuditResult | null>(null);
   const [semanticResult, setSemanticResult] =
     useState<SemanticGateResult | null>(null);
+  const [baselineFunctionalSnapshot, setBaselineFunctionalSnapshot] =
+    useState<FunctionalSnapshot | null>(null);
+  const [patchedFunctionalSnapshot, setPatchedFunctionalSnapshot] =
+    useState<FunctionalSnapshot | null>(null);
   const [isAuditingSemantic, setIsAuditingSemantic] = useState<boolean>(false);
   const [patchTurns, setPatchTurns] = useState<PatchCompileTurn[]>([]);
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
@@ -750,6 +777,19 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const traceSequenceRef = useRef<number>(0);
   const compileIntervalRef = useRef<number | null>(null);
   const speechRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+
+  const functionalRegressionCheck = useMemo<FunctionalRegressionCheck | null>(
+    () => {
+      if (!baselineFunctionalSnapshot || !patchedFunctionalSnapshot) {
+        return null;
+      }
+      return buildFunctionalRegressionCheck(
+        baselineFunctionalSnapshot,
+        patchedFunctionalSnapshot
+      );
+    },
+    [baselineFunctionalSnapshot, patchedFunctionalSnapshot]
+  );
 
   const recordExecutionTrace = useCallback(
     (entry: Omit<ExecutionTraceEntry, "id" | "timestamp">) => {
@@ -1294,8 +1334,15 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           const resolve = pendingAuditResolverRef.current;
           pendingAuditResolverRef.current = null;
           resolve(result);
-        } else if (apiConfigured) {
-          void runSemanticAudit(result, currentHtmlRef.current);
+        } else {
+          // Any non-patch audit reflects the current pre-patch baseline.
+          // During Compile Verified Patch reloads, the pending resolver path above
+          // captures the patched snapshot instead of overwriting this baseline.
+          setBaselineFunctionalSnapshot(result.functionalSnapshot ?? null);
+          setPatchedFunctionalSnapshot(null);
+          if (apiConfigured) {
+            void runSemanticAudit(result, currentHtmlRef.current);
+          }
         }
 
         // Re-apply active vision lens after iframe reload
@@ -1364,6 +1411,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setAuditResult(null);
     setPatchTurns([]);
     setSemanticResult(null);
+    setBaselineFunctionalSnapshot(null);
+    setPatchedFunctionalSnapshot(null);
     setCompileStatusMessage(null);
     lastSemanticHashRef.current = "";
     setVisionLens("default");
@@ -1377,6 +1426,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       setAuditResult(null);
       setPatchTurns([]);
       setSemanticResult(null);
+      setBaselineFunctionalSnapshot(null);
+      setPatchedFunctionalSnapshot(null);
       setCompileStatusMessage(null);
       lastSemanticHashRef.current = "";
       return;
@@ -1395,6 +1446,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setAuditResult(null);
     setPatchTurns([]);
     setSemanticResult(null);
+    setBaselineFunctionalSnapshot(null);
+    setPatchedFunctionalSnapshot(null);
     setCompileStatusMessage(null);
     lastSemanticHashRef.current = "";
     setShowCustomModal(false);
@@ -1580,6 +1633,13 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const handleCompileVerifiedPatch = async () => {
     if (!auditResult || isCompiling) return;
 
+    const baselineSnapshot =
+      baselineFunctionalSnapshot ?? auditResult.functionalSnapshot ?? null;
+    if (baselineSnapshot && !baselineFunctionalSnapshot) {
+      setBaselineFunctionalSnapshot(baselineSnapshot);
+    }
+    setPatchedFunctionalSnapshot(null);
+
     setIsCompiling(true);
     setCompileStep(1);
     setPatchTurns([]);
@@ -1761,6 +1821,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         }
 
         workingAudit = nextAudit;
+        setPatchedFunctionalSnapshot(nextAudit.functionalSnapshot ?? null);
         const remainingIssues = [
           ...nextAudit.violations.map((v) => `${v.id} (${v.nodes.length} node)`),
           ...nextAudit.focusTraps.map((t) => `focus-trap: ${t.title}`),
@@ -1874,6 +1935,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       verificationScope: {
         automatedAxeRules: true,
         behavioralModalProbing: true,
+        functionalPreservationCheck: Boolean(functionalRegressionCheck),
         aiSemanticHeuristics: Boolean(semanticResult?.configured),
         manualScreenReaderTesting: false,
       },
@@ -1887,6 +1949,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             passesCount: auditResult.passesCount,
             htmlLangMissing: auditResult.htmlLangMissing,
             modalVerification: auditResult.modalVerification ?? [],
+            runtimeErrors: auditResult.runtimeErrors ?? [],
+            functionalSnapshot: auditResult.functionalSnapshot ?? null,
             violations: auditResult.violations.map((v) => ({
               id: v.id,
               impact: v.impact,
@@ -1903,6 +1967,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
           }
         : null,
       modalVerification: auditResult?.modalVerification ?? [],
+      functionalRegressionCheck: functionalRegressionCheck ?? null,
       semanticAudit: semanticResult
         ? {
             configured: semanticResult.configured,
@@ -1963,6 +2028,30 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
   const passedGatesCount = semanticResult?.configured
     ? semanticResult.gates.filter((g) => g.passed).length
     : null;
+  const axeRuleCount = auditResult
+    ? auditResult.violations.filter((v) => v.id !== "non-semantic-clickable")
+        .length
+    : 0;
+  const nonSemanticClickableCount = auditResult
+    ? auditResult.violations.filter((v) => v.id === "non-semantic-clickable")
+        .length
+    : 0;
+  const semanticNoulFailureCount =
+    semanticResult?.configured
+      ? semanticResult.gates.filter((g) => !g.passed && g.type === "noul")
+          .length
+      : 0;
+  const sensePatchExtraCount = auditResult
+    ? auditResult.focusTraps.length +
+      nonSemanticClickableCount +
+      semanticNoulFailureCount
+    : 0;
+  const allBarriersFixedAfterPatch = Boolean(
+    auditResult &&
+      axeRuleCount === 0 &&
+      sensePatchExtraCount === 0 &&
+      patchTurns.some((t) => t.status === "verified")
+  );
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#09090b] text-zinc-100">
@@ -3014,6 +3103,58 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   </div>
                 );
               })}
+              {functionalRegressionCheck && (
+                <div
+                  className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${
+                    functionalRegressionCheck.passed
+                      ? "border-emerald-500/35 bg-emerald-950/20 text-emerald-200"
+                      : "border-amber-500/35 bg-amber-950/20 text-amber-200"
+                  }`}
+                >
+                  {functionalRegressionCheck.passed ? (
+                    <ShieldCheck
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <AlertTriangle
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <span className="font-semibold">
+                      {functionalRegressionCheck.passed
+                        ? "Functionality preserved"
+                        : "Functionality regressed after patch"}
+                    </span>
+                    {!functionalRegressionCheck.passed && (
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-amber-100/90">
+                        {[
+                          !functionalRegressionCheck.checks.runtimeErrorsClear
+                            ? "new runtime errors"
+                            : null,
+                          !functionalRegressionCheck.checks.formCountPreserved
+                            ? "missing forms"
+                            : null,
+                          !functionalRegressionCheck.checks.buttonCountPreserved
+                            ? "missing buttons"
+                            : null,
+                          !functionalRegressionCheck.checks.modalCountPreserved
+                            ? "missing popups"
+                            : null,
+                          !functionalRegressionCheck.checks
+                            .visibleWordCountPreserved
+                            ? "missing visible text"
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
               {latestTurn?.needsHumanReview &&
                 latestTurn.needsHumanReview.length > 0 && (
                   <div className="rounded border border-amber-500/35 bg-amber-950/20 px-3 py-2 text-xs">
@@ -3109,6 +3250,33 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             {/* TAB 1: Audit Findings */}
             {activeTab === "findings" && (
               <div className="space-y-4">
+                {auditResult && sensePatchExtraCount > 0 && (
+                  <div className="flex items-center gap-2 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200">
+                    <ShieldCheck
+                      className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Standard scanner (axe-core) caught {axeRuleCount} ·{" "}
+                      {semanticResult?.configured
+                        ? "SensePatch + Gemini"
+                        : "SensePatch behavioral checks"}{" "}
+                      caught {sensePatchExtraCount} more it missed
+                    </span>
+                  </div>
+                )}
+                {auditResult && allBarriersFixedAfterPatch && (
+                  <div className="flex items-center gap-2 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200">
+                    <ShieldCheck
+                      className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Standard scanner + SensePatch behavioral checks: 0
+                      barriers remaining
+                    </span>
+                  </div>
+                )}
                 {auditResult && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs text-zinc-300">

@@ -116,6 +116,50 @@ const HARNESS_SVG_DEFS = `
 </svg>
 `;
 
+const HARNESS_EARLY_ERROR_CAPTURE_SCRIPT = String.raw`<script data-sensepatch-overlay="runtime-capture">
+(function () {
+  var list = [];
+  window.__sensepatchRuntimeErrors = list;
+  window.__sensepatchRuntimeCaptureInstalled = true;
+  function isNoise(message, source) {
+    var m = String(message || "");
+    if (/data-sensepatch-overlay|sensepatch-overlay|\[SensePatch\]/i.test(m)) return true;
+    if (source && /data-sensepatch-overlay|sensepatch-overlay/i.test(String(source))) return true;
+    return false;
+  }
+  function record(message, source) {
+    if (!message) return;
+    if (isNoise(message, source)) return;
+    var text = String(message).replace(/\s+/g, " ").trim().slice(0, 240);
+    if (!text) return;
+    if (list.indexOf(text) === -1) list.push(text);
+    if (list.length > 20) list.splice(0, list.length - 20);
+  }
+  window.__sensepatchRecordRuntimeError = record;
+  window.addEventListener("error", function (event) {
+    if (event && event.target && event.target !== window && event.target.nodeType === 1) {
+      try { if (event.target.closest && event.target.closest("[data-sensepatch-overlay]")) return; } catch (err) {}
+    }
+    var msg = event && (event.message || (event.error && event.error.message));
+    if (!msg && event && event.target && event.target !== window && event.target.src) {
+      msg = "Failed to load resource: " + event.target.src;
+    }
+    record(msg || "", event && event.filename);
+  }, true);
+  window.addEventListener("unhandledrejection", function (event) {
+    var reason = event && event.reason;
+    var msg = reason && reason.message ? reason.message : reason ? String(reason) : "Unhandled promise rejection";
+    record(msg, "");
+  });
+  try {
+    window.onerror = function (message, source) {
+      record(message, source);
+      return false;
+    };
+  } catch (err) {}
+})();
+</script>`;
+
 const HARNESS_RUNTIME_SCRIPT = `
 (function () {
   var OVERLAY_ATTR = "data-sensepatch-overlay";
@@ -143,6 +187,72 @@ const HARNESS_RUNTIME_SCRIPT = `
   var highlightTimer = null;
   var actionTimer = null;
   var isProbing = false;
+  var runtimeErrorFallbackInstalled = false;
+
+  function isOverlayRuntimeMessage(message, source) {
+    var text = String(message || "");
+    if (/data-sensepatch-overlay|sensepatch-overlay|\\[SensePatch\\]/i.test(text)) return true;
+    if (source && /data-sensepatch-overlay|sensepatch-overlay/i.test(String(source))) return true;
+    return false;
+  }
+
+  function getRuntimeErrors() {
+    var list = window.__sensepatchRuntimeErrors;
+    if (!Array.isArray(list)) {
+      list = [];
+      try {
+        window.__sensepatchRuntimeErrors = list;
+      } catch (err) {}
+    }
+    return list;
+  }
+
+  function pushRuntimeError(message, source) {
+    if (!message) return;
+    if (isOverlayRuntimeMessage(message, source)) return;
+    var list = getRuntimeErrors();
+    var text = String(message).replace(/\\s+/g, " ").trim().slice(0, 240);
+    if (!text) return;
+    if (list.indexOf(text) === -1) list.push(text);
+    if (list.length > 20) list.splice(0, list.length - 20);
+  }
+
+  function installRuntimeErrorCapture() {
+    if (
+      window.__sensepatchRuntimeCaptureInstalled &&
+      typeof window.__sensepatchRecordRuntimeError === "function"
+    ) {
+      return;
+    }
+    if (runtimeErrorFallbackInstalled) return;
+    runtimeErrorFallbackInstalled = true;
+    try {
+      window.addEventListener("error", function (event) {
+        if (event && event.target && event.target !== window && event.target.nodeType === 1) {
+          try {
+            if (event.target.closest && event.target.closest("[data-sensepatch-overlay]")) return;
+          } catch (err) {}
+        }
+        var msg = event && (event.message || (event.error && event.error.message));
+        if (!msg && event && event.target && event.target !== window && event.target.src) {
+          msg = "Failed to load resource: " + event.target.src;
+        }
+        if (!msg && typeof event === "string") msg = event;
+        pushRuntimeError(msg || (event && event.reason ? String(event.reason) : ""), event && event.filename);
+      }, true);
+      window.addEventListener("unhandledrejection", function (event) {
+        var reason = event && event.reason;
+        var msg = reason && reason.message ? reason.message : reason ? String(reason) : "Unhandled promise rejection";
+        pushRuntimeError(msg, "");
+      });
+      if (typeof window.onerror !== "function") {
+        window.onerror = function (message) {
+          pushRuntimeError(message, "");
+          return false;
+        };
+      }
+    } catch (err) {}
+  }
 
   function clearPendingTimers() {
     if (highlightTimer !== null) {
@@ -798,6 +908,134 @@ const HARNESS_RUNTIME_SCRIPT = `
     return { focusTraps: traps, hasModalOpen: hasModalOpen, modalVerification: verification };
   }
 
+  function collectModalElements() {
+    var modals = document.querySelectorAll('[role="dialog"], .modal, [data-modal]');
+    var list = [];
+    for (var i = 0; i < modals.length; i++) {
+      if (!isOverlayNode(modals[i])) list.push(modals[i]);
+    }
+    return list;
+  }
+
+  function isElementInsideAnyModal(el, modalList) {
+    for (var i = 0; i < modalList.length; i++) {
+      if (modalList[i] === el) return true;
+      if (modalList[i].contains && modalList[i].contains(el)) return true;
+    }
+    return false;
+  }
+
+  function findModalTriggerCandidates(modalList) {
+    var raw = document.querySelectorAll(
+      'button, [role="button"], [aria-haspopup="dialog"], [aria-controls], [data-modal-open]'
+    );
+    var strong = [];
+    var weak = [];
+    var seen = [];
+    for (var i = 0; i < raw.length; i++) {
+      var el = raw[i];
+      if (isOverlayNode(el) || !isVisible(el)) continue;
+      if (isElementInsideAnyModal(el, modalList)) continue;
+      if (seen.indexOf(el) !== -1) continue;
+      seen.push(el);
+      var explicit =
+        el.getAttribute("aria-haspopup") === "dialog" || el.hasAttribute("data-modal-open");
+      if (!explicit) {
+        var controls = (el.getAttribute("aria-controls") || "").trim();
+        if (controls) {
+          var ids = controls.split(/\\s+/);
+          for (var m = 0; m < modalList.length; m++) {
+            if (modalList[m].id && ids.indexOf(modalList[m].id) !== -1) {
+              explicit = true;
+              break;
+            }
+          }
+        }
+      }
+      var label = (getLabelText(el) || el.textContent || "").replace(/\\s+/g, " ").trim();
+      if (
+        /(close|dismiss|cancel|delete|remove|submit|print|save|share|download|reset)/i.test(label) &&
+        !explicit
+      ) {
+        continue;
+      }
+      if (explicit) {
+        strong.push(el);
+      } else if (
+        /(open|show|view|rules|policy|details|breakdown|zone|fee|popup|dialog|modal|cutoff|info|help|more)/i.test(
+          label
+        )
+      ) {
+        weak.push(el);
+      }
+    }
+    return strong.concat(weak).slice(0, 8);
+  }
+
+  function captureAllModalStates(modalList) {
+    var states = [];
+    for (var i = 0; i < modalList.length; i++) {
+      states.push({ modal: modalList[i], snap: captureModalProbeState(modalList[i]) });
+    }
+    return states;
+  }
+
+  function restoreAllModalStates(states) {
+    for (var i = 0; i < states.length; i++) {
+      restoreModalProbeState(states[i].modal, states[i].snap);
+    }
+  }
+
+  function probeModalTriggerOpensModal() {
+    var modalList = collectModalElements();
+    if (modalList.length === 0) return true;
+    if (getOpenModal()) return true;
+    var candidates = findModalTriggerCandidates(modalList);
+    if (candidates.length === 0) return false;
+    for (var c = 0; c < candidates.length; c++) {
+      var candidate = candidates[c];
+      var states = captureAllModalStates(modalList);
+      var opened = false;
+      withSuppressedFocus(function () {
+        try {
+          if (typeof candidate.click === "function") candidate.click();
+        } catch (err) {}
+      });
+      opened = Boolean(getOpenModal());
+      restoreAllModalStates(states);
+      if (opened) return true;
+    }
+    return false;
+  }
+
+  function countVisibleWords() {
+    var body = document.body;
+    if (!body) return 0;
+    var text =
+      typeof body.innerText === "string" ? body.innerText : body.textContent || "";
+    var trimmed = String(text).replace(/\\s+/g, " ").trim();
+    return trimmed ? trimmed.split(" ").length : 0;
+  }
+
+  function captureFunctionalSnapshot() {
+    var modalList = collectModalElements();
+    var modalTriggerOpensModal = probeModalTriggerOpensModal();
+    var errors = getRuntimeErrors().slice();
+    return {
+      formCount: document.querySelectorAll("form").length,
+      buttonCount: document.querySelectorAll(
+        'button, [role="button"], input[type="button"], input[type="submit"], input[type="reset"]'
+      ).length,
+      linkCount: document.querySelectorAll("a[href]").length,
+      modalCount: modalList.length,
+      headingCount: document.querySelectorAll("h1, h2, h3, h4, h5, h6").length,
+      visibleWordCount: countVisibleWords(),
+      runtimeErrorCount: errors.length,
+      runtimeErrors: errors,
+      modalTriggerOpensModal: modalTriggerOpensModal
+    };
+  }
+
   function findNonSemanticClickables() {
     var nonSemanticEls = document.querySelectorAll("div, span, p, li");
     var found = [];
@@ -1035,6 +1273,7 @@ const HARNESS_RUNTIME_SCRIPT = `
   }
 
   function runAudit() {
+    installRuntimeErrorCapture();
     var t0 = performance.now();
     var htmlLangMissing = !(document.documentElement.getAttribute("lang") || "").trim();
     var focusNodes = enumerateFocusNodes();
@@ -1097,6 +1336,8 @@ const HARNESS_RUNTIME_SCRIPT = `
           })
         });
       }
+      var functionalSnapshot = captureFunctionalSnapshot();
+      var runtimeErrors = functionalSnapshot.runtimeErrors.slice();
       var durationMs = Math.max(1, Math.round(performance.now() - t0));
       var payload = {
         timestamp: new Date().toISOString(),
@@ -1111,7 +1352,9 @@ const HARNESS_RUNTIME_SCRIPT = `
         estimatedA11yTokens: estimatedA11yTokens,
         hasModalOpen: trapReport.hasModalOpen,
         htmlLangMissing: htmlLangMissing,
-        features: features
+        features: features,
+        runtimeErrors: runtimeErrors,
+        functionalSnapshot: functionalSnapshot
       };
       if (errorMsg) payload.error = errorMsg;
       window.parent.postMessage({ type: "AUDIT_RESULT", payload: payload }, "*");
@@ -1756,6 +1999,8 @@ const HARNESS_RUNTIME_SCRIPT = `
     }
   }, true);
 
+  installRuntimeErrorCapture();
+
   function scheduleInitialAudit() {
     setTimeout(runAudit, 20);
   }
@@ -1787,6 +2032,7 @@ export function buildSandboxedSrcdoc(rawHtml: string, axeSource: string): string
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  ${HARNESS_EARLY_ERROR_CAPTURE_SCRIPT}
 </head>
 <body>
 ${trimmed}
@@ -1795,28 +2041,60 @@ ${injectedBundle}
 </html>`;
   }
 
-  const lower = trimmed.toLowerCase();
+  if (trimmed.includes('data-sensepatch-overlay="runtime-capture"')) {
+    const lowerExisting = trimmed.toLowerCase();
+    const bodyCloseIdxExisting = lowerExisting.lastIndexOf("</body>");
+    if (bodyCloseIdxExisting !== -1) {
+      return (
+        trimmed.slice(0, bodyCloseIdxExisting) +
+        "\n" +
+        injectedBundle +
+        "\n" +
+        trimmed.slice(bodyCloseIdxExisting)
+      );
+    }
+    return `${trimmed}\n${injectedBundle}`;
+  }
+
+  const headMatch = /<head\b[^>]*>/i.exec(trimmed);
+  const htmlMatch = /<html\b[^>]*>/i.exec(trimmed);
+  const bodyMatch = /<body\b[^>]*>/i.exec(trimmed);
+  let withRuntimeCapture = trimmed;
+  if (headMatch) {
+    const idx = headMatch.index + headMatch[0].length;
+    withRuntimeCapture = trimmed.slice(0, idx) + "\n" + HARNESS_EARLY_ERROR_CAPTURE_SCRIPT + trimmed.slice(idx);
+  } else if (htmlMatch) {
+    const idx = htmlMatch.index + htmlMatch[0].length;
+    withRuntimeCapture = trimmed.slice(0, idx) + "\n" + HARNESS_EARLY_ERROR_CAPTURE_SCRIPT + trimmed.slice(idx);
+  } else if (bodyMatch) {
+    const idx = bodyMatch.index + bodyMatch[0].length;
+    withRuntimeCapture = trimmed.slice(0, idx) + "\n" + HARNESS_EARLY_ERROR_CAPTURE_SCRIPT + trimmed.slice(idx);
+  } else {
+    withRuntimeCapture = HARNESS_EARLY_ERROR_CAPTURE_SCRIPT + "\n" + trimmed;
+  }
+
+  const lower = withRuntimeCapture.toLowerCase();
   const bodyCloseIdx = lower.lastIndexOf("</body>");
   if (bodyCloseIdx !== -1) {
     return (
-      trimmed.slice(0, bodyCloseIdx) +
+      withRuntimeCapture.slice(0, bodyCloseIdx) +
       "\n" +
       injectedBundle +
       "\n" +
-      trimmed.slice(bodyCloseIdx)
+      withRuntimeCapture.slice(bodyCloseIdx)
     );
   }
 
   const htmlCloseIdx = lower.lastIndexOf("</html>");
   if (htmlCloseIdx !== -1) {
     return (
-      trimmed.slice(0, htmlCloseIdx) +
+      withRuntimeCapture.slice(0, htmlCloseIdx) +
       "\n" +
       injectedBundle +
       "\n" +
-      trimmed.slice(htmlCloseIdx)
+      withRuntimeCapture.slice(htmlCloseIdx)
     );
   }
 
-  return `${trimmed}\n${injectedBundle}`;
+  return `${withRuntimeCapture}\n${injectedBundle}`;
 }
