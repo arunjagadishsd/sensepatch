@@ -179,6 +179,11 @@ const HARNESS_RUNTIME_SCRIPT = `
         trapReason: ""
       };
     }
+    var backdrop = modal.closest && modal.closest(".modal-backdrop");
+    var wasBackdropOpen = Boolean(backdrop && backdrop.classList.contains("open"));
+    var wasModalVisible = isVisible(modal);
+    var origInlineDisplay = modal.style.display;
+    var origHidden = modal.getAttribute("aria-hidden");
     var escapeEvent = new KeyboardEvent("keydown", {
       key: "Escape",
       code: "Escape",
@@ -201,6 +206,15 @@ const HARNESS_RUNTIME_SCRIPT = `
     withSuppressedFocus(function () {
       modal.dispatchEvent(escapeEvent);
       tabTarget.dispatchEvent(tabEvent);
+      // Restore visibility if the synthetic Escape probe dismissed a fixed modal.
+      if (wasModalVisible && !isVisible(modal)) {
+        if (wasBackdropOpen && backdrop) {
+          backdrop.classList.add("open");
+        }
+        modal.style.display = origInlineDisplay;
+        if (origHidden === null) modal.removeAttribute("aria-hidden");
+        else modal.setAttribute("aria-hidden", origHidden);
+      }
     });
     var blocksEscape = escapeEvent.defaultPrevented;
     var blocksTabEscape = tabEvent.defaultPrevented;
