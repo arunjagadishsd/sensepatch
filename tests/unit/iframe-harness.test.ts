@@ -737,14 +737,18 @@ describe("modal behavioral verification", () => {
     expect(h.getModalOpen()).toBe(true);
   });
 
-  it("ignores concealed dialogs during audit and walker probing", () => {
+  it("probes closed dialogs during audit without leaving them open or stealing focus", () => {
     const h = createHarnessSandbox({ blockEscape: true });
     h.flushTimers();
 
     const audit = runAuditNow(h);
     expect(audit.hasModalOpen).toBe(false);
-    expect(audit.focusTraps).toHaveLength(0);
-    expect(audit.modalVerification).toEqual([]);
+    expect(audit.focusTraps).toHaveLength(1);
+    expect(audit.focusTraps[0]).toMatchObject({
+      blocksEscape: true,
+      hasFocusableClose: true,
+    });
+    expect(audit.modalVerification).toHaveLength(1);
     expect(h.getModalOpen()).toBe(false);
     expect(h.getFocusCalls()).toBe(0);
   });
@@ -924,6 +928,44 @@ describe("voice command matching and activation", () => {
 
     h.sendMessage({ type: "VOICE_COMMAND", command: 'click "M10 20 L30 40"' });
     expect(lastVoiceResult(h)?.matched).toBe(false);
+  });
+
+  it("matches partial word tokens and closes open modals with 'Close popup'", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    h.body.appendChild(
+      createMockElement("button", {
+        id: "export-app-btn",
+        text: "Export receipt copy",
+      })
+    );
+    h.body.appendChild(
+      createMockElement("input", {
+        id: "acct-num-field",
+        attrs: { type: "text", "aria-label": "Utility Account Number" },
+      })
+    );
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: "Click Export" });
+    expect(lastVoiceResult(h)).toMatchObject({
+      matched: true,
+      accessibleName: "Export receipt copy",
+    });
+
+    h.sendMessage({ type: "VOICE_COMMAND", command: "Focus Account Number" });
+    expect(lastVoiceResult(h)).toMatchObject({
+      matched: true,
+      accessibleName: "Utility Account Number",
+    });
+
+    openModalThroughWalker(h);
+    expect(h.getModalOpen()).toBe(true);
+    h.sendMessage({ type: "VOICE_COMMAND", command: "Close popup" });
+    expect(lastVoiceResult(h)).toMatchObject({
+      matched: true,
+    });
+    h.flushTimers();
+    expect(h.getModalOpen()).toBe(false);
   });
 
   it("highlights inputs and focuses them under suppressed focus without clicking", () => {

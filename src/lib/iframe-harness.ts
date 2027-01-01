@@ -368,8 +368,24 @@ const HARNESS_RUNTIME_SCRIPT = `
     }
   }
 
+  function temporarilyRevealModal(modal, snap) {
+    if (!modal) return;
+    if (snap && snap.backdrop && snap.backdrop.classList) {
+      snap.backdrop.classList.add("open");
+    }
+    if (modal.hasAttribute && modal.hasAttribute("hidden")) {
+      modal.removeAttribute("hidden");
+    }
+    if ((modal.getAttribute("aria-hidden") || "").toLowerCase() === "true") {
+      modal.removeAttribute("aria-hidden");
+    }
+    if (!isVisible(modal)) {
+      modal.style.display = "block";
+    }
+  }
+
   function restoreModalProbeState(modal, snap) {
-    if (!modal || !snap || !snap.visible) return;
+    if (!modal || !snap) return;
     modal.style.display = snap.display;
     modal.style.visibility = snap.visibility;
     modal.style.opacity = snap.opacity;
@@ -711,10 +727,23 @@ const HARNESS_RUNTIME_SCRIPT = `
     for (var i = 0; i < modals.length; i++) {
       var modal = modals[i];
       if (isOverlayNode(modal)) continue;
-      if (isConcealedModal(modal)) continue;
-      hasModalOpen = true;
+      var wasOpen = !isConcealedModal(modal);
+      if (wasOpen) hasModalOpen = true;
 
-      var probe = probeModalTrapState(modal);
+      var outerSnap = captureModalProbeState(modal);
+      var probe = null;
+      try {
+        if (!wasOpen) {
+          withSuppressedFocus(function () {
+            temporarilyRevealModal(modal, outerSnap);
+          });
+        }
+        probe = probeModalTrapState(modal);
+      } finally {
+        restoreModalProbeState(modal, outerSnap);
+      }
+
+      if (!probe) continue;
       verification.push({
         selector: probe.selector,
         hasFocusableClose: probe.hasFocusableClose,
@@ -1406,16 +1435,61 @@ const HARNESS_RUNTIME_SCRIPT = `
   function findVoiceTarget(parsed) {
     var candidates = collectVoiceCandidates();
     var variants = parsed.variants || [];
-    for (var v = 0; v < variants.length; v++) {
+    var v;
+    var i;
+    // Pass 1: exact case-insensitive match
+    for (v = 0; v < variants.length; v++) {
       var wanted = normalizeVoiceText(variants[v]).toLowerCase();
       if (!wanted) continue;
       var hits = [];
-      for (var i = 0; i < candidates.length; i++) {
+      for (i = 0; i < candidates.length; i++) {
         if (candidates[i].label.toLowerCase() === wanted) hits.push(candidates[i]);
       }
       if (hits.length === 1) return { match: hits[0], ambiguous: false };
       if (hits.length > 1) return { match: null, ambiguous: true };
     }
+
+    // Modal-close alias: "close popup" / "close modal" / "close dialog" / "close"
+    if (
+      parsed.verb === "close" &&
+      getOpenModal() &&
+      (!parsed.phrase || /^(popup|modal|dialog|window|overlay)$/i.test(parsed.phrase))
+    ) {
+      var closeHits = [];
+      for (i = 0; i < candidates.length; i++) {
+        if (/\\b(close|dismiss)\\b/i.test(candidates[i].label)) {
+          closeHits.push(candidates[i]);
+        }
+      }
+      if (closeHits.length === 1) return { match: closeHits[0], ambiguous: false };
+      if (closeHits.length > 1) return { match: null, ambiguous: true };
+    }
+
+    // Pass 2: unique word-token containment fallback
+    for (v = 0; v < variants.length; v++) {
+      var phrase = normalizeVoiceText(variants[v]).toLowerCase();
+      if (!phrase) continue;
+      var tokens = phrase.split(/[^a-z0-9]+/).filter(Boolean);
+      if (tokens.length === 0) continue;
+      var tokenHits = [];
+      for (i = 0; i < candidates.length; i++) {
+        var labelLower = candidates[i].label.toLowerCase();
+        var allMatch = true;
+        for (var t = 0; t < tokens.length; t++) {
+          var tok = tokens[t];
+          var wordRe = new RegExp("\\\\b" + tok + "\\\\b", "i");
+          var matched = wordRe.test(labelLower) || (tok.length > 1 && labelLower.indexOf(tok) !== -1);
+          if (!matched) {
+            allMatch = false;
+            break;
+          }
+        }
+        if (allMatch) tokenHits.push(candidates[i]);
+      }
+      if (tokenHits.length === 1) return { match: tokenHits[0], ambiguous: false };
+      if (tokenHits.length > 1) return { match: null, ambiguous: true };
+    }
+
     return { match: null, ambiguous: false };
   }
 
