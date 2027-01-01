@@ -68,6 +68,8 @@ export function buildFunctionalRegressionCheck(
     baseline,
     after,
     checks,
+    scopeNote:
+      "Automated structural and smoke checks (0 runtime JS errors, preserved forms/inputs/buttons/links/modals/text, and modal opener probe). Does not verify custom application business logic.",
     evidence,
   };
 }

@@ -105,7 +105,7 @@ test.describe("SensePatch Studio E2E", () => {
     await expect(banner).toContainText(/Review Cutoff Rules/i);
     await activateBtn.click();
     await expect(banner).toContainText(/Inside popup/i, { timeout: 5_000 });
-    await expect(banner).toContainText(/TRAPPED/i, { timeout: 5_000 });
+    await expect(banner).toContainText(/Escape blocked|Incomplete dismissal|TRAPPED/i, { timeout: 5_000 });
     await page.getByRole("button", { name: /Try Escape/i }).click();
     await expect(banner).toContainText(/Escape blocked!/i, { timeout: 5_000 });
 

@@ -160,6 +160,21 @@ describe("reconcileSemanticGates", () => {
     expect(result.actionableFailingGateIds).toEqual(["alt_meaningful_visual_info"]);
     expect(result.reconciledGateCount).toBe(0);
   });
+
+  it("overrides a mistaken model pass on color_only_status_cue when DOM finds color-only indicators", () => {
+    const facts = baseFacts({ emptyColorDotCount: 1 });
+    const result = reconcileSemanticGates(
+      [gate("color_only_status_cue", { category: "color", passed: true, probability: 0.91 })],
+      facts,
+    );
+    expect(result.actionableFailingGateIds).toEqual(["color_only_status_cue"]);
+    expect(result.gates[0]).toMatchObject({
+      passed: false,
+      rawModelPassed: true,
+      verificationSource: "deterministic_dom",
+    });
+    expect(result.gates[0].evidence).toContain("1 color-only status indicator");
+  });
 });
 
 describe("buildFunctionalRegressionCheck", () => {
@@ -187,6 +202,7 @@ describe("buildFunctionalRegressionCheck", () => {
     expect(result.passed).toBe(true);
     expect(result.evidence).toHaveLength(5);
     expect(result.evidence?.every((e) => e.passed)).toBe(true);
+    expect(result.scopeNote).toContain("Does not verify custom application business logic");
   });
 
   it("fails when inputs drop, modal trigger breaks, or runtime errors appear", () => {

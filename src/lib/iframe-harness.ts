@@ -33,6 +33,9 @@ export type HarnessOutboundMessage =
         inModal?: boolean;
         modalTitle?: string;
         isTrapped?: boolean;
+        hasDismissalIssue?: boolean;
+        hasKeyboardExitControl?: boolean;
+        keyboardExitControl?: string;
         trapReason?: string;
         eventNotice?: string;
       };
@@ -520,6 +523,9 @@ const HARNESS_RUNTIME_SCRIPT = `
         focusContainment: false,
         noEscapeTrap: true,
         isTrapped: false,
+        hasDismissalIssue: false,
+        hasKeyboardExitControl: false,
+        keyboardExitControl: undefined,
         trapReason: "",
         closeControlSelector: undefined
       };
@@ -538,6 +544,9 @@ const HARNESS_RUNTIME_SCRIPT = `
         focusContainment: false,
         noEscapeTrap: true,
         isTrapped: false,
+        hasDismissalIssue: false,
+        hasKeyboardExitControl: false,
+        keyboardExitControl: undefined,
         trapReason: "",
         closeControlSelector: closeInfo.selector
       };
@@ -613,11 +622,55 @@ const HARNESS_RUNTIME_SCRIPT = `
       enoughControls &&
       tabIntercepted &&
       (!attemptedFocusEl || attemptedFocusEl === focusables[0]);
-    var isTrapped = blocksEscape || blocksTabEscape || !hasFocusableClose;
+    var hasKeyboardExitControl = false;
+    var keyboardExitControl = undefined;
+    var maxExitChecks = Math.min(focusables.length, 6);
+    for (var ei = 0; ei < maxExitChecks; ei++) {
+      var candidateEl = focusables[ei];
+      var cTag = candidateEl.tagName ? candidateEl.tagName.toLowerCase() : "";
+      var cType = (candidateEl.getAttribute("type") || "").toLowerCase();
+      if (
+        cTag === "textarea" ||
+        cTag === "select" ||
+        (cTag === "input" && cType !== "button" && cType !== "submit" && cType !== "reset")
+      ) {
+        continue;
+      }
+      var exitSnap = captureModalProbeState(modal);
+      var closedByEl = false;
+      withSuppressedFocus(function () {
+        try {
+          if (typeof candidateEl.click === "function") {
+            candidateEl.click();
+          }
+        } catch (err) {}
+        closedByEl = !isVisible(modal) || hasConcealedState(modal);
+      });
+      restoreModalProbeState(modal, exitSnap);
+      if (closedByEl) {
+        hasKeyboardExitControl = true;
+        keyboardExitControl =
+          (getLabelText(candidateEl) || candidateEl.textContent || "")
+            .replace(/\\s+/g, " ")
+            .trim()
+            .slice(0, 40) || "button";
+        break;
+      }
+    }
+
+    var isTrueKeyboardTrap = blocksEscape && !hasKeyboardExitControl;
+    var hasDismissalIssue = blocksEscape || blocksTabEscape || !hasFocusableClose;
     var reasons = [];
-    if (blocksEscape) reasons.push("Escape key is blocked");
-    if (blocksTabEscape) reasons.push("Tab cannot leave popup");
-    if (!hasFocusableClose) reasons.push("close button cannot be focused");
+    if (isTrueKeyboardTrap) {
+      reasons.push("Escape is blocked and no keyboard-accessible button closes this popup");
+    } else {
+      if (blocksEscape) reasons.push("Escape key is blocked");
+      if (blocksTabEscape) reasons.push("Tab cannot leave popup");
+      if (!hasFocusableClose) reasons.push("close icon cannot be focused");
+      if (hasKeyboardExitControl && keyboardExitControl) {
+        reasons.push('only "' + keyboardExitControl + '" closes it');
+      }
+    }
     return {
       selector: selector,
       blocksEscape: blocksEscape,
@@ -626,7 +679,11 @@ const HARNESS_RUNTIME_SCRIPT = `
       escapeCloses: escapeCloses,
       focusContainment: focusContainment,
       noEscapeTrap: noEscapeTrap,
-      isTrapped: isTrapped,
+      hasKeyboardExitControl: hasKeyboardExitControl,
+      keyboardExitControl: keyboardExitControl,
+      isTrueKeyboardTrap: isTrueKeyboardTrap,
+      hasDismissalIssue: hasDismissalIssue,
+      isTrapped: isTrueKeyboardTrap,
       trapReason: reasons.join(" · "),
       closeControlSelector: closeInfo.selector
     };
@@ -880,27 +937,40 @@ const HARNESS_RUNTIME_SCRIPT = `
         hasFocusableClose: probe.hasFocusableClose,
         escapeCloses: probe.escapeCloses,
         focusContainment: probe.focusContainment,
-        noEscapeTrap: probe.noEscapeTrap
+        noEscapeTrap: probe.noEscapeTrap,
+        hasKeyboardExitControl: probe.hasKeyboardExitControl,
+        keyboardExitControl: probe.keyboardExitControl,
+        isTrueKeyboardTrap: probe.isTrueKeyboardTrap
       });
 
-      if (probe.isTrapped) {
+      if (probe.hasDismissalIssue) {
+        var trapTitle = probe.isTrueKeyboardTrap
+          ? "Keyboard trap inside modal (no keyboard exit)"
+          : probe.blocksEscape
+            ? "Incomplete modal dismissal (Escape blocked)"
+            : probe.blocksTabEscape
+              ? "Modal Tab loop with single control"
+              : "Modal close control is not keyboard accessible";
+        var trapDesc =
+          (probe.blocksEscape ? "Escape key does not dismiss the dialog. " : "") +
+          (probe.blocksTabEscape ? "Tab keydown is intercepted with fewer than two focusable controls. " : "") +
+          (!probe.hasFocusableClose ? "Close element is not a focusable <button>. " : "") +
+          (probe.hasKeyboardExitControl && probe.keyboardExitControl
+            ? 'Keyboard users can still exit via "' + probe.keyboardExitControl + '", but standard dialog dismissal is incomplete.'
+            : "");
         traps.push({
           id: "modal-trap-" + i,
           selector: probe.selector,
-          title: probe.blocksEscape
-            ? "Modal blocks Escape & traps focus"
-            : probe.blocksTabEscape
-              ? "Modal traps Tab focus"
-              : "Modal close control is not keyboard accessible",
-          description:
-            (probe.blocksEscape ? "Escape key does not dismiss the dialog. " : "") +
-            (probe.blocksTabEscape ? "Tab keydown is intercepted with fewer than two focusable controls. " : "") +
-            (!probe.hasFocusableClose ? "Close element is not a focusable <button>." : ""),
+          title: trapTitle,
+          description: trapDesc.trim(),
           blocksEscape: probe.blocksEscape,
           blocksTabEscape: probe.blocksTabEscape,
           hasFocusableClose: probe.hasFocusableClose,
           closeControlSelector: probe.closeControlSelector,
-          severity: probe.blocksEscape || probe.blocksTabEscape ? "critical" : "serious"
+          severity: probe.isTrueKeyboardTrap ? "critical" : "serious",
+          isTrueKeyboardTrap: probe.isTrueKeyboardTrap,
+          hasKeyboardExitControl: probe.hasKeyboardExitControl,
+          keyboardExitControl: probe.keyboardExitControl
         });
       }
     }
@@ -1100,6 +1170,64 @@ const HARNESS_RUNTIME_SCRIPT = `
   var RAW_URL_LINK_RE = /^(https?:\\/\\/|www\\.|\\/)/i;
   var GENERIC_LINK_RE = /^(click here|read more|learn more|more|here|view|details|info)$/i;
   var BARE_GLYPH_CLOSE_RE = /^[x×✕✖]$/i;
+  var COLOR_INDICATOR_CLASS_RE = /(?:^|[\\s_-])(dot|status-dot|indicator|swatch)(?:$|[\\s_-])/i;
+
+  function parseRgbColor(str) {
+    if (!str || typeof str !== "string") return null;
+    var m = str.match(/rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d+(?:\\.\\d+)?))?\\s*\\)/i);
+    if (!m) return null;
+    var r = parseFloat(m[1]);
+    var g = parseFloat(m[2]);
+    var b = parseFloat(m[3]);
+    var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+    if (isNaN(r) || isNaN(g) || isNaN(b) || isNaN(a)) return null;
+    return { r: r, g: g, b: b, a: a };
+  }
+
+  function findColorOnlyIndicators() {
+    var els = document.querySelectorAll("span, div, i, em, b, strong, small");
+    var found = [];
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (isOverlayNode(el) || !isVisible(el)) continue;
+      if ((el.getAttribute("aria-hidden") || "").toLowerCase() === "true") continue;
+      if ((el.textContent || "").replace(/\\s+/g, "").trim()) continue;
+      if (
+        (el.getAttribute("aria-label") || "").trim() ||
+        (el.getAttribute("aria-labelledby") || "").trim() ||
+        (el.getAttribute("title") || "").trim()
+      ) {
+        continue;
+      }
+      if (el.querySelector && el.querySelector("img, svg, input, button, a, select, textarea")) {
+        continue;
+      }
+      var cls = String(el.getAttribute("class") || "");
+      var classMatch =
+        cls.indexOf("dot-") !== -1 ||
+        cls.indexOf("status-dot") !== -1 ||
+        COLOR_INDICATOR_CLASS_RE.test(cls);
+      if (classMatch) {
+        found.push(el);
+        continue;
+      }
+      var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+      if (rect.width >= 5 && rect.width <= 36 && rect.height >= 5 && rect.height <= 36) {
+        var bg = "";
+        try {
+          bg = window.getComputedStyle(el).backgroundColor || "";
+        } catch (err) {}
+        var parsed = parseRgbColor(bg);
+        if (parsed && parsed.a > 0.2) {
+          var spread = Math.max(parsed.r, parsed.g, parsed.b) - Math.min(parsed.r, parsed.g, parsed.b);
+          if (spread >= 40) {
+            found.push(el);
+          }
+        }
+      }
+    }
+    return found;
+  }
 
   function hasVisibleDataTable() {
     var tables = document.querySelectorAll("table");
@@ -1278,12 +1406,7 @@ const HARNESS_RUNTIME_SCRIPT = `
       unhiddenDecorativeCount++;
     }
 
-    var dots = document.querySelectorAll('[class*="dot-"], [class*="status-dot"]');
-    var emptyColorDotCount = 0;
-    for (var di = 0; di < dots.length; di++) {
-      if (isOverlayNode(dots[di])) continue;
-      if (!(dots[di].textContent || "").trim()) emptyColorDotCount++;
-    }
+    var emptyColorDotCount = findColorOnlyIndicators().length;
 
     var tabindexEls = document.querySelectorAll("[tabindex]");
     var positiveTabindexCount = 0;
@@ -1474,15 +1597,9 @@ const HARNESS_RUNTIME_SCRIPT = `
       lines.push("[has-data-table]");
     }
 
-    var dots = document.querySelectorAll('[class*="dot-"], [class*="status-dot"]');
-    if (dots.length > 0) {
-      var emptyDots = 0;
-      for (var d = 0; d < dots.length; d++) {
-        if (!(dots[d].textContent || "").trim()) emptyDots++;
-      }
-      if (emptyDots > 0) {
-        lines.push("status-dots x" + emptyDots + " [COLOR-ONLY]");
-      }
+    var emptyDots = findColorOnlyIndicators().length;
+    if (emptyDots > 0) {
+      lines.push("status-dots x" + emptyDots + " [COLOR-ONLY]");
     }
 
     var nonSemanticClickables = findNonSemanticClickables();
@@ -1700,7 +1817,7 @@ const HARNESS_RUNTIME_SCRIPT = `
       hasImages: document.querySelectorAll('img, svg[role="img"]').length > 0,
       hasLinks: allLinkEls.length > 0,
       hasDeadlines: /\\b(deadline|due|cutoff|expires|by\\s+\\d|before\\s+\\d|business\\s+day)\\b/i.test(bodyText),
-      hasColorDots: document.querySelectorAll('[class*="dot-"], [class*="status-dot"]').length > 0,
+      hasColorDots: findColorOnlyIndicators().length > 0,
       hasInteractiveControls: document.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [onclick], [data-action]').length > 0,
       hasActionControls: document.querySelectorAll('button, input, select, textarea, summary, [role="button"], [onclick], [data-action]').length > 0,
       hasExternalOrDownloadLinks: hasExternalOrDownloadLinks,
@@ -1896,7 +2013,10 @@ const HARNESS_RUNTIME_SCRIPT = `
             node: null,
             inModal: Boolean(openModal),
             modalTitle: modalTitle,
-            isTrapped: trapState ? trapState.isTrapped : false,
+            isTrapped: Boolean(trapState && trapState.isTrueKeyboardTrap),
+            hasDismissalIssue: Boolean(trapState && trapState.hasDismissalIssue),
+            hasKeyboardExitControl: Boolean(trapState && trapState.hasKeyboardExitControl),
+            keyboardExitControl: trapState ? trapState.keyboardExitControl : undefined,
             trapReason: trapState && trapState.trapReason ? trapState.trapReason : undefined,
             eventNotice: msg && msg.eventNotice ? msg.eventNotice : undefined
           }
@@ -1928,7 +2048,11 @@ const HARNESS_RUNTIME_SCRIPT = `
         target.scrollIntoView({ behavior: "smooth", block: "center" });
       }
       var prefix = openModal
-        ? (trapState && trapState.isTrapped ? "TRAPPED · " : "Popup · ")
+        ? (trapState && trapState.isTrueKeyboardTrap
+            ? "TRAPPED · "
+            : trapState && trapState.hasDismissalIssue
+              ? "Escape blocked · "
+              : "Popup · ")
         : "";
       var badgeLabel =
         prefix + "#" + (currentFocusIndex + 1) + (openModal ? "/" + total : "") + " · " + node.announcement;
@@ -1948,7 +2072,10 @@ const HARNESS_RUNTIME_SCRIPT = `
           node: node,
           inModal: Boolean(openModal),
           modalTitle: modalTitle,
-          isTrapped: trapState ? trapState.isTrapped : false,
+          isTrapped: Boolean(trapState && trapState.isTrueKeyboardTrap),
+          hasDismissalIssue: Boolean(trapState && trapState.hasDismissalIssue),
+          hasKeyboardExitControl: Boolean(trapState && trapState.hasKeyboardExitControl),
+          keyboardExitControl: trapState ? trapState.keyboardExitControl : undefined,
           trapReason: trapState && trapState.trapReason ? trapState.trapReason : undefined,
           eventNotice: msg && msg.eventNotice ? msg.eventNotice : undefined
         }
@@ -2034,9 +2161,18 @@ const HARNESS_RUNTIME_SCRIPT = `
     actionTimer = setTimeout(function () {
       actionTimer = null;
       if (isVisible(openModal)) {
+        var escProbe = probeModalTrapState(openModal);
         var node = currentFocusIndex >= 0 && cachedFocusNodes[currentFocusIndex]
           ? cachedFocusNodes[currentFocusIndex]
           : null;
+        var escNotice = escProbe.isTrueKeyboardTrap
+          ? 'Escape blocked! No keyboard control can close "' + modalTitle + '".'
+          : 'Escape blocked! Standard Escape dismissal failed for "' +
+            modalTitle +
+            '"' +
+            (escProbe.keyboardExitControl
+              ? ' (exit only via "' + escProbe.keyboardExitControl + '").'
+              : ".");
         window.parent.postMessage(
           {
             type: "FOCUS_STEP",
@@ -2046,9 +2182,12 @@ const HARNESS_RUNTIME_SCRIPT = `
               node: node,
               inModal: true,
               modalTitle: modalTitle,
-              isTrapped: true,
-              trapReason: "Escape key is blocked",
-              eventNotice: 'Escape blocked! Keyboard user is trapped inside "' + modalTitle + '".'
+              isTrapped: escProbe.isTrueKeyboardTrap,
+              hasDismissalIssue: true,
+              hasKeyboardExitControl: escProbe.hasKeyboardExitControl,
+              keyboardExitControl: escProbe.keyboardExitControl,
+              trapReason: escProbe.trapReason || "Escape key is blocked",
+              eventNotice: escNotice
             }
           },
           "*"

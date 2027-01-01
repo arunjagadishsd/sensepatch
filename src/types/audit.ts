@@ -71,6 +71,9 @@ export interface FocusTrapFinding {
   hasFocusableClose: boolean;
   closeControlSelector?: string;
   severity: "critical" | "serious";
+  isTrueKeyboardTrap?: boolean;
+  hasKeyboardExitControl?: boolean;
+  keyboardExitControl?: string;
 }
 
 export interface DocumentFeatureFlags {
@@ -131,6 +134,9 @@ export interface FocusStepPayload {
   inModal?: boolean;
   modalTitle?: string;
   isTrapped?: boolean;
+  hasDismissalIssue?: boolean;
+  hasKeyboardExitControl?: boolean;
+  keyboardExitControl?: string;
   trapReason?: string;
   eventNotice?: string;
 }
@@ -141,6 +147,9 @@ export interface ModalVerificationCheck {
   escapeCloses: boolean;
   focusContainment: boolean;
   noEscapeTrap: boolean;
+  hasKeyboardExitControl?: boolean;
+  keyboardExitControl?: string;
+  isTrueKeyboardTrap?: boolean;
 }
 
 export interface FunctionalSnapshot {
@@ -181,6 +190,7 @@ export interface FunctionalRegressionCheck {
   baseline: FunctionalSnapshot;
   after: FunctionalSnapshot;
   checks: FunctionalRegressionChecks;
+  scopeNote?: string;
   evidence?: Array<{
     check: string;
     passed: boolean;
@@ -347,5 +357,6 @@ export interface ExecutionTraceEntry {
   latencyMs: number;
   cacheHit?: boolean;
   fallbackTier?: string | null;
+  note?: string | null;
   status: "ok" | "fallback" | "error" | "unconfigured";
 }

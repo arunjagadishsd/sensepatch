@@ -50,8 +50,25 @@ export function reconcileSemanticGates(
   const reconciled = gates.map((gate): SemanticGateItem => {
     const isAdvisory = ADVISORY_SCORE_GATE_IDS.has(gate.id);
 
-    // Passing gates keep passed=true and carry provenance metadata.
+    // Passing gates keep passed=true and carry provenance metadata,
+    // except when deterministic DOM evidence explicitly proves a color-only status cue.
     if (gate.passed) {
+      if (
+        facts &&
+        gate.id === "color_only_status_cue" &&
+        facts.emptyColorDotCount > 0
+      ) {
+        return {
+          ...gate,
+          passed: false,
+          rawModelPassed: true,
+          advisory: false,
+          verificationSource: "deterministic_dom",
+          evidence: `Observed: ${facts.emptyColorDotCount} color-only status indicator(s) with no text or accessible label`,
+          reason:
+            "At least one status indicator relies purely on color with no text or accessible label.",
+        };
+      }
       return {
         ...gate,
         advisory: isAdvisory ? true : gate.advisory,

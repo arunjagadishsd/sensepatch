@@ -199,6 +199,7 @@ function createHarnessSandbox(
     modalTabHandler?: "none" | "wrap" | "trap";
     modalControlCount?: number;
     modalCloseTag?: "button" | "div";
+    disableAllModalCloseButtons?: boolean;
   } = {}
 ) {
   const postedMessages: Array<{ type: string; payload?: Record<string, unknown> }> = [];
@@ -237,9 +238,11 @@ function createHarnessSandbox(
   const modalUnderstandBtn = createMockElement("button", {
     id: "modal-understand",
     text: "I Understand",
-    onClick: () => {
-      modal.style.display = "none";
-    },
+    onClick: options.modalControlCount === 1
+      ? undefined
+      : () => {
+          modal.style.display = "none";
+        },
   });
   const closeTag = options.modalCloseTag || "button";
   const modalCloseBtn = createMockElement(closeTag, {
@@ -247,7 +250,7 @@ function createHarnessSandbox(
     text: "Close",
     classes: ["modal-close"],
     onClick:
-      closeTag === "button"
+      closeTag === "button" && !options.disableAllModalCloseButtons
         ? () => {
             modal.style.display = "none";
           }
@@ -331,6 +334,7 @@ function createHarnessSandbox(
       display: el.style.display,
       visibility: el.style.visibility,
       opacity: el.style.opacity,
+      backgroundColor: el.style.backgroundColor || "",
     }),
     addEventListener: (type: string, fn: (ev: unknown) => void) => {
       windowListeners[type] = windowListeners[type] || [];
@@ -576,7 +580,9 @@ describe("harness runtime focus restoration, spotlight, and reset", () => {
       .reverse()
       .find((m) => m.type === "FOCUS_STEP");
     expect(lastFocusStep?.payload?.inModal).toBe(true);
-    expect(lastFocusStep?.payload?.isTrapped).toBe(true);
+    expect(lastFocusStep?.payload?.hasDismissalIssue).toBe(true);
+    expect(lastFocusStep?.payload?.isTrapped).toBe(false);
+    expect(lastFocusStep?.payload?.hasKeyboardExitControl).toBe(true);
   });
 
   it("activates spotlight cutout and hides blind-backdrop while highlighting a target", () => {
@@ -696,6 +702,9 @@ describe("modal behavioral verification", () => {
         escapeCloses: true,
         focusContainment: true,
         noEscapeTrap: true,
+        hasKeyboardExitControl: true,
+        keyboardExitControl: "I Understand",
+        isTrueKeyboardTrap: false,
       },
     ]);
     expect(h.getModalOpen()).toBe(true);
@@ -1141,5 +1150,63 @@ describe("voice command matching and activation", () => {
     });
     expect(audit.deterministicFacts?.descriptiveAltImages).toEqual([longAlt]);
     expect(audit.functionalSnapshot?.behavioralProbes?.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("classifies blocked Escape with a working exit button as serious incomplete dismissal, not critical trap", () => {
+    const h = createHarnessSandbox({ blockEscape: true, modalCloseTag: "div" });
+    h.flushTimers();
+    const audit = runAuditNow(h);
+    expect(audit.focusTraps).toHaveLength(1);
+    expect(audit.focusTraps[0]).toMatchObject({
+      blocksEscape: true,
+      hasFocusableClose: false,
+      isTrueKeyboardTrap: false,
+      hasKeyboardExitControl: true,
+      keyboardExitControl: "I Understand",
+      severity: "serious",
+    });
+  });
+
+  it("classifies blocked Escape with zero closing controls as critical true keyboard trap", () => {
+    const h = createHarnessSandbox({
+      blockEscape: true,
+      modalControlCount: 1,
+      disableAllModalCloseButtons: true,
+    });
+    h.flushTimers();
+    const audit = runAuditNow(h);
+    expect(audit.focusTraps).toHaveLength(1);
+    expect(audit.focusTraps[0]).toMatchObject({
+      blocksEscape: true,
+      isTrueKeyboardTrap: true,
+      hasKeyboardExitControl: false,
+      severity: "critical",
+    });
+  });
+
+  it("detects class-agnostic color-only green indicator spans in deterministicFacts and compact tree", () => {
+    const h = createHarnessSandbox();
+    h.flushTimers();
+    const dot = createMockElement("span", {
+      attrs: { style: "display:inline-block;width:12px;height:12px;border-radius:50%" },
+    });
+    dot.style.backgroundColor = "rgb(22, 163, 74)";
+    dot.getBoundingClientRect = () => ({
+      x: 10,
+      y: 10,
+      top: 10,
+      left: 10,
+      width: 12,
+      height: 12,
+      right: 22,
+      bottom: 22,
+    });
+    h.body.appendChild(dot);
+
+    const audit = runAuditNow(h) as AuditPayloadShape & {
+      deterministicFacts?: { emptyColorDotCount: number };
+    };
+    expect(audit.deterministicFacts?.emptyColorDotCount).toBe(1);
+    expect(audit.compactA11yTree).toContain("[COLOR-ONLY]");
   });
 });

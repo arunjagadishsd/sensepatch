@@ -435,13 +435,21 @@ function getPlainEnglishFocusTrap(trap: FocusTrapFinding): {
   title: string;
   explanation: string;
 } {
-  let title = "Popup close button cannot be reached by keyboard";
-  if (trap.blocksEscape && trap.blocksTabEscape) {
-    title = "Keyboard users get trapped inside this popup";
+  if (trap.isTrueKeyboardTrap) {
+    return {
+      title: "Keyboard users are trapped inside this popup",
+      explanation:
+        "Neither Escape nor any focusable button closes this popup, leaving keyboard users with no way back to the page.",
+    };
+  }
+
+  let title = "Popup close icon cannot be reached by keyboard";
+  if (trap.blocksEscape && !trap.hasFocusableClose) {
+    title = "Popup dismissal is incomplete for keyboard users";
   } else if (trap.blocksEscape) {
     title = "Popup ignores the Escape key";
   } else if (trap.blocksTabEscape) {
-    title = "Tab key cannot leave this popup";
+    title = "Tab key loops on a single control";
   }
 
   const parts: string[] = [];
@@ -450,7 +458,7 @@ function getPlainEnglishFocusTrap(trap: FocusTrapFinding): {
   }
   if (trap.blocksTabEscape) {
     parts.push(
-      "Pressing Tab gets stuck in a loop with no way back to the page."
+      "Tab cycles on a single control instead of moving through standard dialog controls."
     );
   }
   if (!trap.hasFocusableClose) {
@@ -458,12 +466,17 @@ function getPlainEnglishFocusTrap(trap: FocusTrapFinding): {
       "The close (×) icon is not a real keyboard button, so keyboard and screen-reader users cannot reach it."
     );
   }
+  if (trap.keyboardExitControl) {
+    parts.push(
+      `Keyboard users can still exit via "${trap.keyboardExitControl}", but standard dialog dismissal is broken.`
+    );
+  }
 
   return {
     title,
     explanation:
       parts.join(" ") ||
-      "Keyboard users cannot safely dismiss or leave this popup.",
+      "Keyboard users cannot dismiss this popup with standard dialog controls.",
   };
 }
 
@@ -1173,6 +1186,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 : Date.now() - requestStartedAt,
             cacheHit: false,
             fallbackTier: ttsFallback,
+            note: ttsFallback ? data.reason ?? null : null,
             status:
               data.configured === false
                 ? "unconfigured"
@@ -1971,11 +1985,13 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         automatedAxeRules: true,
         behavioralModalProbing: true,
         functionalPreservationCheck: Boolean(functionalRegressionCheck),
+        structuralAndSmokeRegressionCheck: Boolean(functionalRegressionCheck),
+        customBusinessLogicTesting: false,
         aiSemanticHeuristics: Boolean(semanticResult?.configured),
         manualScreenReaderTesting: false,
       },
       scopeDisclaimer:
-        "Verifies automated WCAG 2.2 AA rules, synthetic modal keyboard probing, and AI semantic heuristics. Does not constitute full legal WCAG 2.2 AA or ADA conformance without manual human and assistive-technology review.",
+        "Verifies automated WCAG 2.2 AA rules, synthetic modal keyboard probing, structural/smoke regression checks, and AI semantic heuristics. Does not verify custom application business logic or constitute full legal WCAG 2.2 AA or ADA conformance without manual human and assistive-technology review.",
       deterministicAudit: auditResult
         ? {
             durationMs: auditResult.durationMs,
@@ -2399,6 +2415,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                               {entry.fallbackTier ?? "—"}
                             </span>
                           </span>
+                          {entry.note && (
+                            <span className="col-span-2 break-words text-amber-200/90">
+                              note: {entry.note}
+                            </span>
+                          )}
                         </div>
                       </li>
                     ))}
@@ -2597,6 +2618,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 focusStep?.isTrapped ||
                 (voiceCommandResult && !voiceCommandResult.matched)
                   ? "border-rose-500/40 bg-rose-950/35"
+                  : focusStep?.hasDismissalIssue
+                  ? "border-amber-500/40 bg-amber-950/30"
                   : "border-emerald-500/25 bg-emerald-950/30"
               }`}
             >
@@ -2607,6 +2630,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                       className={`h-4 w-4 shrink-0 ${
                         focusStep.isTrapped
                           ? "text-rose-300"
+                          : focusStep.hasDismissalIssue
+                          ? "text-amber-300"
                           : "text-emerald-400"
                       }`}
                       aria-hidden="true"
@@ -2619,6 +2644,11 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     {focusStep.isTrapped && (
                       <span className="shrink-0 rounded border border-rose-500/50 bg-rose-500/25 px-1.5 py-0.5 text-xs font-bold text-rose-100">
                         TRAPPED
+                      </span>
+                    )}
+                    {!focusStep.isTrapped && focusStep.hasDismissalIssue && (
+                      <span className="shrink-0 rounded border border-amber-500/50 bg-amber-500/20 px-1.5 py-0.5 text-xs font-semibold text-amber-100">
+                        Escape blocked
                       </span>
                     )}
                     {focusStep.eventNotice && (
@@ -2863,7 +2893,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             </div>
             <div className="border-r border-zinc-800 px-3 py-2.5">
               <p className="font-mono text-xs uppercase tracking-wider text-zinc-300">
-                Keyboard Traps
+                Modal Barriers
               </p>
               <p
                 className={`mt-0.5 font-mono text-lg font-semibold tabular-nums ${
@@ -3178,8 +3208,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   <div className="min-w-0 flex-1">
                     <span className="font-semibold">
                       {functionalRegressionCheck.passed
-                        ? "Functionality preserved"
-                        : "Functionality regressed after patch"}
+                        ? "Structural & smoke checks passed"
+                        : "Structural or smoke check regressed after patch"}
                     </span>
                     {functionalRegressionCheck.evidence &&
                       functionalRegressionCheck.evidence.length > 0 && (
@@ -3199,6 +3229,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                           ))}
                         </div>
                       )}
+                    <p className="mt-1 text-[11px] text-zinc-300/90">
+                      Checks 0 JS errors, preserved controls/text, and modal opener — does not verify custom business logic.
+                    </p>
                     {!functionalRegressionCheck.passed && (
                       <p className="mt-1 text-[11px] leading-relaxed text-amber-100/90">
                         {[
@@ -3474,8 +3507,10 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                         <h2 className="mb-2 flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-amber-300">
                           <Zap className="h-3.5 w-3.5" aria-hidden="true" />
                           {showTechnicalDetails
-                            ? `Modal Focus Traps (${auditResult.focusTraps.length})`
-                            : `Keyboard Traps (${auditResult.focusTraps.length})`}
+                            ? `Modal Focus Issues (${auditResult.focusTraps.length})`
+                            : auditResult.focusTraps.some((t) => t.isTrueKeyboardTrap)
+                            ? `Keyboard Traps (${auditResult.focusTraps.length})`
+                            : `Modal Dismissal Issues (${auditResult.focusTraps.length})`}
                         </h2>
                         <div className="space-y-2">
                           {auditResult.focusTraps.map(
