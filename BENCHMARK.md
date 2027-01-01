@@ -1,13 +1,13 @@
 # SensePatch 25-Case Accessibility Benchmark
 
-Generated: 2027-01-01T13:29:29.802Z
+Generated: 2027-01-01T14:51:19.056Z
 
-- **Code revision:** HEAD `ee71edbe44275475ac762ace11f06b9f53b9edc3` (commit date 2027-01-01T17:51:33+05:30)
-- **Working tree at run time:** **dirty** — tracked modifications: `M README.md`, `M package.json`, `M src/components/SensePatchStudio.tsx`, `M src/lib/iframe-harness.ts`, `M src/types/audit.ts`, `M tests/unit/iframe-harness.test.ts`
-- **Source fingerprint (SHA-256):** `713ae75347d98339d93928e852b9d39e7d6e9d6357f231cf768a7641dfd68198` (`src/lib/iframe-harness.ts`), `c54bcff6e1f7432585039387087633aadb5153b67dd140c4d0a6aa11f34015fc` (`benchmark/cases.mjs`), `cb6b100a07b29b275d41e093edcb4a428e7d2ca9dbfee84ae7cff61398c5c5e5` (`benchmark/run-benchmark.mjs`); all file hashes are in `benchmark/results.json`.
+- **Code revision:** HEAD `b7486412774c3fa823bcb222377da6e495cf498f` (commit date 2027-01-01T20:20:50+05:30)
+- **Working tree at run time:** clean (no tracked modifications)
+- **Source fingerprint (SHA-256):** `bd44d4d38f182170ca639a70fce4e01024bd3bb71f09bbc27aae80383340a12e` (`src/lib/iframe-harness.ts`), `c54bcff6e1f7432585039387087633aadb5153b67dd140c4d0a6aa11f34015fc` (`benchmark/cases.mjs`), `4386f150016c32775187f822758f7381d95639d3036462c1e9abc03fe64b452c` (`benchmark/run-benchmark.mjs`); all file hashes are in `benchmark/results.json`.
 - **Runtime:** Node `v26.3.0`, Playwright Chromium `161.0.8219.4`, axe-core `4.14.1`, platform `win32 10.0.26300 x64`, base URL `http://localhost:3000`
 - **Server API configured (from `/api/health`):** `true`
-- **Run nonce:** `f3d4c423ff2c`
+- **Run nonce:** `877b2e7fca0d`
 - **Machine-readable evidence:** `benchmark/results.json` (observed violations, traps, compact a11y trees, semantic gate outputs, repair turns, functional snapshots).
 
 ## 1. Case set and ground truth
@@ -70,8 +70,8 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 
 | Case | Category | Expected barrier | Baseline raw axe match | SensePatch deterministic evidence | Live semantic relevant failing gates | Full detected? |
 | --- | --- | --- | --- | --- | --- | --- |
-| `modal-escape-blocked` | modal | Dialog ignores the Escape key, so keyboard users cannot dismiss it. | — | focusTrap:#rules-dialog(blocksEscape) | focus_escape_dismissal (2%); focus_no_modal_trap (20%) | yes |
-| `modal-tab-trap` | modal | Dialog intercepts Tab while offering only one focusable control, trapping keyboard focus. | — | focusTrap:#tab-dialog(blocksTabEscape) | focus_no_modal_trap (21%) | yes |
+| `modal-escape-blocked` | modal | Dialog ignores the Escape key, so keyboard users cannot dismiss it. | — | focusTrap:#rules-dialog(blocksEscape) | focus_escape_dismissal (1%); focus_no_modal_trap (7%) | yes |
+| `modal-tab-trap` | modal | Dialog intercepts Tab while offering only one focusable control, trapping keyboard focus. | — | focusTrap:#tab-dialog(blocksTabEscape) | focus_no_modal_trap (8%) | yes |
 | `modal-nonfocusable-close-div` | modal | Dialog close control cannot receive keyboard focus. | — | focusTrap:#close-dialog(hasFocusableClose=false) | focus_close_control_focusable (1%) | yes |
 | `modal-negative-tabindex-close` | modal | Dialog close button exists but tabindex=-1 keeps it out of the keyboard order. | — | focusTrap:#minus-dialog(hasFocusableClose=false) | focus_close_control_focusable (1%) | yes |
 | `clickable-div-card` | clickable | A plan card responds to mouse clicks but is not keyboard reachable or semantic. | — | violation:non-semantic-clickable; tree:[NON-SEMANTIC-CLICKABLE] | icon_interactive_semantics (1%) | yes |
@@ -79,14 +79,14 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 | `clickable-li-step` | clickable | A list item opens a review step on click but is not a keyboard operable control. | — | violation:non-semantic-clickable; tree:[NON-SEMANTIC-CLICKABLE] | icon_interactive_semantics (3%) | yes |
 | `color-status-dots` | color | Status meaning is encoded only in colored dots with no text or shape alternative. | — | tree:status-dots x3 [COLOR-ONLY] | color_only_status_cue (1%) | yes |
 | `color-form-error` | color | Invalid input state relies solely on a red border with no text or ARIA error state. | — | — | color_only_form_error (3%) | yes |
-| `color-deadline-urgency` | color | Urgency of a renewal cutoff is conveyed only by red color and weight, not by explicit wording. | — | — | color_only_deadline_urgency (5%) | yes |
+| `color-deadline-urgency` | color | Urgency of a renewal cutoff is conveyed only by red color and weight, not by explicit wording. | — | — | color_only_deadline_urgency (6%) | yes |
 | `alt-filename-svg` | alt | The chart's alt text is a filename instead of a description of the data. | — | tree:[FILENAME-ALT] | alt_no_filename_text (0%); alt_meaningful_visual_info (1%) | yes |
 | `alt-generic-svg` | alt | The chart's alt text says only 'image', providing no equivalent information. | — | tree:img alt="image" | alt_no_generic_placeholder (0%); alt_meaningful_visual_info (1%) | yes |
 | `alt-missing-svg` | alt | The chart has no alt attribute at all. | image-alt (1 node) | violation:image-alt; tree:[NO-ALT] | alt_meaningful_visual_info (1%) | yes |
 | `alt-empty-svg` | alt | An informative chart is marked with empty alt text, hiding its content from screen readers. | — | tree:[NO-ALT] | alt_meaningful_visual_info (1%) | yes |
-| `ambiguous-links` | links-forms | Vague link labels ('Click here', repeated 'Read more') do not describe their destinations. | — | tree:[AMBIGUOUS]; focusNode:isAmbiguousLink:body > main > ul > li:nth-of-type(1) > a | link_ambiguous_text (0%); link_generic_learn_more (1%) | yes |
-| `unlabeled-text-input` | links-forms | The full-name input has no label, aria-label, or aria-labelledby. | label (1 node) | violation:label; tree:[NAMELESS]; focusNode:isNameless:#full-name | cognitive_label_comprehension (27%) | yes |
-| `placeholder-only-input` | links-forms | The account number field has no persistent label and only a disappearing placeholder. | — | tree:[placeholder-only]; focusNode:isNameless:#account-number | cognitive_label_comprehension (41%) | yes |
+| `ambiguous-links` | links-forms | Vague link labels ('Click here', repeated 'Read more') do not describe their destinations. | — | tree:[AMBIGUOUS]; focusNode:isAmbiguousLink:body > main > ul > li:nth-of-type(1) > a | link_ambiguous_text (1%); link_generic_learn_more (1%) | yes |
+| `unlabeled-text-input` | links-forms | The full-name input has no label, aria-label, or aria-labelledby. | label (1 node) | violation:label; tree:[NAMELESS]; focusNode:isNameless:#full-name | cognitive_label_comprehension (33%) | yes |
+| `placeholder-only-input` | links-forms | The account number field has no persistent label and only a disappearing placeholder. | — | tree:[placeholder-only]; focusNode:isNameless:#account-number | cognitive_label_comprehension (44%) | yes |
 | `missing-landmarks` | structure | No main, header, or footer landmark exists around the primary content. | region (1 node); landmark-one-main (1 node) | violation:region; violation:landmark-one-main; tree:landmarks: NONE | hierarchy_landmark_coherence (2%) | yes |
 | `heading-skip` | structure | Section headings jump from h1 to h3, skipping the h2 level. | heading-order (1 node) | violation:heading-order | hierarchy_heading_semantics (41%) | yes |
 | `low-contrast-notice` | structure | An informational notice has text contrast far below 4.5:1. | color-contrast (1 node) | violation:color-contrast | color_muted_hint_legibility (1%) | yes |
@@ -98,27 +98,23 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 | `clean-informational` | 0 | 0 | ok (gemini-decision-2) | 0 |
 | `clean-form` | 0 | 0 | ok (gemini-decision-2) | 0 |
 | `clean-apg-dialog` | 0 | 0 | ok (gemini-decision-2) | 0 |
-| `clean-chart-alt` | 0 | 0 | ok (gemini-decision-2) | alt_meaningful_visual_info |
+| `clean-chart-alt` | 0 | 0 | ok (gemini-decision-2) | 0 |
 | `clean-status-cards` | 0 | 0 | ok (gemini-decision-2) | 0 |
 
 - **Baseline deterministic false-positive rate:** 0/5 pages (0.0%); total raw axe violation nodes: 0.
 - **SensePatch deterministic false-positive rate:** 0/5 pages (0.0%); total deterministic findings: 0.
-- **Semantic false-positive rate:** 1/5 clean pages with ≥1 failing gate (20.0%); gate-level 1/57 gates failed (1.8%).
-
-| Clean semantic false positive | Gate | Probability | Reason | Evidence |
-| --- | --- | ---: | --- | --- |
-| `clean-chart-alt` | `alt_meaningful_visual_info` | 20% | Essential visual details are missing from accessible names or captions. (20% compliant) | — |
+- **Semantic false-positive rate:** 0/5 clean pages with ≥1 failing gate (0.0%); gate-level 0/54 gates failed (0.0%).
 
 ## 6. Closed-loop repair verification (curated subset)
 
 | Case | Category | Turns | Final compile status | Models used | Final Code Issues | Final Keyboard Traps | Functional preservation | Final semantic failing gates | Repair latency | Outcome |
 | --- | --- | ---: | --- | --- | ---: | ---: | --- | --- | ---: | --- |
-| `modal-escape-blocked` | modal | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | focus_escape_dismissal | 9.83 s | **PASS** |
-| `clickable-div-card` | clickable | 2 | verified | gemini-4-hydrogen, gemini-helium | 0 | 0 | passed | 0 | 19.79 s | **PASS** |
-| `color-status-dots` | color | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 9.48 s | **PASS** |
-| `alt-filename-svg` | alt | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | alt_meaningful_visual_info | 13.25 s | **PASS** |
-| `ambiguous-links` | links-forms | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | focus_logical_order | 7.95 s | **PASS** |
-| `heading-skip` | structure | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 6.76 s | **PASS** |
+| `modal-escape-blocked` | modal | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 10.17 s | **PASS** |
+| `clickable-div-card` | clickable | 2 | verified | gemini-4-hydrogen, gemini-helium | 0 | 0 | passed | 0 | 18.81 s | **PASS** |
+| `color-status-dots` | color | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 9.16 s | **PASS** |
+| `alt-filename-svg` | alt | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 14.04 s | **PASS** |
+| `ambiguous-links` | links-forms | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 9.06 s | **PASS** |
+| `heading-skip` | structure | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 7.24 s | **PASS** |
 
 - **Repair pass rate:** 6/6 curated cases (100.0%).
 - **Repair pass definition:** Code Issues = 0, Keyboard Traps = 0, and functional preservation passed.
@@ -128,7 +124,7 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 | Case | Forms | Buttons | Modals | Visible words | Runtime errors | Checks | Passed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `modal-escape-blocked` | 0 → 0 | 2 → 2 | 1 → 1 | 59 → 59 | 0 → 0 | all 5 true | yes |
-| `clickable-div-card` | 0 → 0 | 0 → 1 | 0 → 0 | 30 → 33 | 0 → 0 | all 5 true | yes |
+| `clickable-div-card` | 0 → 0 | 0 → 1 | 0 → 0 | 30 → 30 | 0 → 0 | all 5 true | yes |
 | `color-status-dots` | 0 → 0 | 0 → 0 | 0 → 0 | 24 → 27 | 0 → 0 | all 5 true | yes |
 | `alt-filename-svg` | 0 → 0 | 0 → 0 | 0 → 0 | 27 → 27 | 0 → 0 | all 5 true | yes |
 | `ambiguous-links` | 0 → 0 | 0 → 0 | 0 → 0 | 49 → 43 | 0 → 0 | all 5 true | yes |
@@ -138,26 +134,26 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 
 | Metric | n | Median | Min | Max | Definition |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Baseline raw axe run | 25 | 60 ms | 48 ms | 1143 ms | Browser-reported `axe.run` duration on raw case HTML |
-| Harness deterministic audit wall | 25 | 238 ms | 214 ms | 257 ms | srcdoc assignment → real `AUDIT_RESULT` postMessage in headless Chromium |
-| Semantic API server latency | 25 | 457 ms | 361 ms | 710 ms | Server-reported `latencyMs` on successful live `/api/audit-semantic` responses |
-| SensePatch end-to-end audit wall | 25 | 865 ms | 767 ms | 1126 ms | Harness wall + screenshot capture + browser semantic fetch wall (successful semantic cases) |
-| Closed-loop repair latency | 6 | 9.66 s | 6.76 s | 19.79 s | First compile request → final re-audit/semantic verification (curated attempted cases) |
+| Baseline raw axe run | 25 | 52 ms | 45 ms | 1212 ms | Browser-reported `axe.run` duration on raw case HTML |
+| Harness deterministic audit wall | 25 | 222 ms | 208 ms | 276 ms | srcdoc assignment → real `AUDIT_RESULT` postMessage in headless Chromium |
+| Semantic API server latency | 25 | 470 ms | 381 ms | 647 ms | Server-reported `latencyMs` on successful live `/api/audit-semantic` responses |
+| SensePatch end-to-end audit wall | 25 | 864 ms | 779 ms | 1034 ms | Harness wall + screenshot capture + browser semantic fetch wall (successful semantic cases) |
+| Closed-loop repair latency | 6 | 9.66 s | 7.24 s | 18.81 s | First compile request → final re-audit/semantic verification (curated attempted cases) |
 
 ## 8. Live API observations and failure disclosures
 
 - **Semantic API status:** health configured = `true`; attempted = 25; ok = 25; errors = 0; blocked/unconfigured = 0; cache hits = 0; models = `gemini-decision-2`.
-- **Token telemetry (successful calls):** median input tokens = 1770; median output tokens = 0.
+- **Token telemetry (successful calls):** median input tokens = 1750; median output tokens = 0.
 - **Network calls observed in Chromium:** `/axe.min.js` = 25, `/api/audit-semantic` = 31, `/api/compile-patch` = 7. TTS calls to `/api/screen-reader-tts`: **0** (never invoked by this benchmark).
 
 ### Explicit failures and blockers observed in this run
 
 - **SensePatch full-recall misses:** none among the 20 broken cases.
 - **Clean-control deterministic false positives:** 0 pages.
-- **Clean-control semantic false positives:** `clean-chart-alt` → `alt_meaningful_visual_info` (full reasons/evidence in section 5 and JSON).
+- **Clean-control semantic false positives:** 0 gates failed.
 - **Semantic API errors:** none.
 - **Repair failures:** none among the curated subset.
-- **Residual semantic gates after deterministic repair pass (disclosed separately; not part of the Code Issues = 0 / Keyboard Traps = 0 / functional preservation pass criteria):** `modal-escape-blocked` → `focus_escape_dismissal`; `alt-filename-svg` → `alt_meaningful_visual_info`; `ambiguous-links` → `focus_logical_order`.
+- **Residual semantic gates after repair:** none among curated cases.
 - **Browser/runtime diagnostics:** 0 page errors, 0 console errors, and no screenshot failures during case evaluation.
 
 **Known methodological limits (not hidden by the numbers above):** single measured run per case; live semantic gates are probabilistic model outputs and can vary between runs; baseline is raw axe-core with the listed tag set only; the benchmark measures detection of the declared expected barrier per case and does not claim exhaustive WCAG conformance. If the working tree was dirty at run time, the source SHA-256 fingerprints above identify the exact code measured even though no commit SHA exists yet for those edits.
