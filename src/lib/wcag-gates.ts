@@ -270,12 +270,12 @@ export const WCAG_GATES: readonly WcagGateDefinition[] = [
     category: "hierarchy",
     type: "score",
     severity: "moderate",
-    instructions: "Score how clearly the page visually separates primary task actions, deadlines, form sections, and secondary metadata.",
+    instructions: "Score how clearly the page visually structures its actual content (headings, sections, and any actions or notices present). Simple informational pages with a clear heading and concise text should score 2 or 3 even without forms or buttons.",
     scoreCriteria: [
-      "Flat or chaotic layout; primary action and critical info are buried.",
-      "Weak hierarchy; users must scan heavily to distinguish sections.",
-      "Clear hierarchy with minor grouping or emphasis flaws.",
-      "Crisp, scannable hierarchy guiding users directly to the primary task.",
+      "Flat or chaotic layout; key headings or content are buried.",
+      "Weak visual hierarchy; sections or key points are hard to distinguish.",
+      "Clear, readable structure suited to the page's content.",
+      "Crisp, scannable hierarchy that makes the page effortless to read.",
     ],
   },
   {
@@ -315,12 +315,12 @@ export const WCAG_GATES: readonly WcagGateDefinition[] = [
     category: "hierarchy",
     type: "score",
     severity: "moderate",
-    instructions: "Score whether header, main content, navigation, dialog, and summary areas are cleanly structured into landmarks.",
+    instructions: "Score whether primary content is wrapped in semantic landmarks (from the landmarks: line). On simple informational pages, having a <main> landmark alone is sufficient to pass (score 2 or 3); only fail when landmarks: NONE or major content sits outside landmarks.",
     scoreCriteria: [
-      "Unstructured container soup with no landmark boundaries.",
-      "Partial landmarks; major content or modals lack region roles.",
-      "Good landmark separation with minor labeling omissions.",
-      "Clean, properly labeled landmarks enabling effortless screen-reader jumps.",
+      "No semantic landmarks at all (landmarks: NONE).",
+      "Major content or dialogs sit outside semantic landmarks.",
+      "Primary content is properly wrapped in <main> (sufficient for simple pages).",
+      "Clean, well-structured landmarks enabling effortless screen-reader jumps.",
     ],
   },
 
@@ -457,7 +457,8 @@ export function getApplicableGates(
     const req = gate.requiresFeature ?? GATE_FEATURE_REQUIREMENTS[gate.id];
     if (req && !features[req]) return false;
     if (
-      features.hasInteractiveControls === false &&
+      (features.hasActionControls === false ||
+        features.hasInteractiveControls === false) &&
       INTERACTIVE_ONLY_GATES.has(gate.id)
     ) {
       return false;

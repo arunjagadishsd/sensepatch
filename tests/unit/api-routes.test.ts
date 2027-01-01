@@ -552,6 +552,37 @@ describe("API routes", () => {
       const interactiveGate = body.gates.find((g) => g.id === "icon_interactive_semantics");
       expect(interactiveGate?.evidence).toContain("clickable-div x1 [NON-SEMANTIC-CLICKABLE]");
     });
+
+    it("skips action-affordance and icon gates on link-only informational pages", async () => {
+      mockState.configured = true;
+      mockDecisionsCreate.mockResolvedValueOnce({
+        answers: {},
+        usage: { total_input_tokens: 320, total_output_tokens: 0 },
+      });
+
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: 'html[lang=en]\nlandmarks: main\nh1 "Reading room hours"\nlink "Contact"',
+          htmlHash: "unit-test-link-only-info-hash-1",
+          features: {
+            hasForms: false,
+            hasModals: false,
+            hasImages: false,
+            hasLinks: true,
+            hasDeadlines: false,
+            hasColorDots: false,
+            hasInteractiveControls: true,
+            hasActionControls: false,
+          },
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await readJson<{ gates: { id: string }[] }>(res);
+      const ids = body.gates.map((g) => g.id);
+      expect(ids).not.toContain("hierarchy_action_affordance");
+      expect(ids).not.toContain("icon_controls_named");
+      expect(ids).not.toContain("icon_no_deceptive_affordance");
+    });
   });
 
   describe("POST /api/screen-reader-tts", () => {

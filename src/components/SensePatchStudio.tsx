@@ -420,6 +420,11 @@ const PLAIN_ENGLISH_VIOLATION_MAP: Record<
     explanation:
       "Add clear button text so screen readers announce what clicking it will do.",
   },
+  "non-semantic-clickable": {
+    title: "Clickable item cannot be used with a keyboard",
+    explanation:
+      "This item responds to mouse clicks, but it is not a real button or link, so keyboard and screen-reader users cannot reach or activate it.",
+  },
 };
 
 function getPlainEnglishFocusTrap(trap: FocusTrapFinding): {
@@ -471,6 +476,12 @@ function getPlainEnglishGateStatus(gate: SemanticGateItem): {
   className: string;
 } {
   if (!gate.passed) {
+    if (gate.type === "score") {
+      return {
+        label: "Suggestion",
+        className: "border-sky-500/40 bg-sky-500/15 text-sky-200",
+      };
+    }
     return {
       label: "Needs attention",
       className: "border-amber-500/40 bg-amber-500/15 text-amber-200",

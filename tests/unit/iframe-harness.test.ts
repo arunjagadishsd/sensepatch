@@ -818,6 +818,8 @@ describe("compact accessibility tree landmarks and input annotations", () => {
 
     const audit = runAuditNow(h);
     expect(audit.compactA11yTree).toContain("clickable-div x1 [NON-SEMANTIC-CLICKABLE]");
+    const violations = (audit as unknown as { violations: { id: string }[] }).violations;
+    expect(violations.some((v) => v.id === "non-semantic-clickable")).toBe(true);
   });
 
   it("retains landmark and input signals while trimming the tree under maxChars", () => {

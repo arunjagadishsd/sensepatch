@@ -38,6 +38,7 @@ const AuditSemanticRequestSchema = z.object({
       hasDeadlines: z.boolean(),
       hasColorDots: z.boolean(),
       hasInteractiveControls: z.boolean().optional(),
+      hasActionControls: z.boolean().optional(),
       hasImagePlaceholder: z.boolean().optional(),
       hasHeadingPlaceholder: z.boolean().optional(),
       hasLinkPlaceholder: z.boolean().optional(),
@@ -426,7 +427,7 @@ export async function POST(
   const budget = enforceTokenBudget(compactA11yTree, hasImage);
   const treeSignals = extractTreeSignals(budget.trimmedTree);
   const treeGuidance =
-    "Trust explicit tree signals: landmarks: lines list existing landmarks; [labeled] means a control already has a label; [placeholder-only] means no persistent label. Do not report existing landmarks or labeled controls as missing.";
+    "Trust explicit tree signals: landmarks: lines list existing landmarks; [labeled] means a control already has a label; [placeholder-only] means no persistent label. Do not report existing landmarks or labeled controls as missing. On simple informational pages, landmarks: main alone is sufficient for landmark coherence, and clean heading+paragraph structure passes visual hierarchy.";
   const promptPrefix = `Audit this UI snapshot for WCAG 2.2 AA semantic accessibility.\nMode: ${mode}\n${treeGuidance}\nCompact A11y Tree:\n`;
   const maxPromptTokens =
     MAX_DECISION_INPUT_TOKENS -

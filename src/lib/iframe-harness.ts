@@ -798,6 +798,29 @@ const HARNESS_RUNTIME_SCRIPT = `
     return { focusTraps: traps, hasModalOpen: hasModalOpen, modalVerification: verification };
   }
 
+  function findNonSemanticClickables() {
+    var nonSemanticEls = document.querySelectorAll("div, span, p, li");
+    var found = [];
+    for (var ns = 0; ns < nonSemanticEls.length; ns++) {
+      var nEl = nonSemanticEls[ns];
+      if (isOverlayNode(nEl) || !isVisible(nEl)) continue;
+      var nRole = (nEl.getAttribute("role") || "").trim().toLowerCase();
+      if (nRole === "button" || nRole === "link" || nRole === "tab" || nRole === "menuitem" || nRole === "option" || nRole === "checkbox" || nRole === "radio") continue;
+      var nTab = nEl.getAttribute("tabindex");
+      if (nTab === "0") continue;
+      var hasClickAttr = nEl.hasAttribute("onclick") || nEl.hasAttribute("data-action");
+      var styleAttr = (nEl.getAttribute("style") || "").toLowerCase();
+      var computedCursor = "";
+      try {
+        computedCursor = (window.getComputedStyle(nEl).cursor || "").toLowerCase();
+      } catch (err) {}
+      if (hasClickAttr || styleAttr.indexOf("cursor:pointer") !== -1 || styleAttr.indexOf("cursor: pointer") !== -1 || computedCursor === "pointer") {
+        found.push(nEl);
+      }
+    }
+    return found;
+  }
+
   function buildCompactA11yTree(htmlLangMissing, focusNodes, focusTraps) {
     var lines = [];
     var lang = (document.documentElement.getAttribute("lang") || "").trim();
@@ -877,27 +900,9 @@ const HARNESS_RUNTIME_SCRIPT = `
       }
     }
 
-    var nonSemanticEls = document.querySelectorAll("div, span, p, li");
-    var nonSemanticClickableCount = 0;
-    for (var ns = 0; ns < nonSemanticEls.length; ns++) {
-      var nEl = nonSemanticEls[ns];
-      if (isOverlayNode(nEl) || !isVisible(nEl)) continue;
-      var nRole = (nEl.getAttribute("role") || "").trim().toLowerCase();
-      if (nRole === "button" || nRole === "link" || nRole === "tab" || nRole === "menuitem" || nRole === "option" || nRole === "checkbox" || nRole === "radio") continue;
-      var nTab = nEl.getAttribute("tabindex");
-      if (nTab === "0") continue;
-      var hasClickAttr = nEl.hasAttribute("onclick") || nEl.hasAttribute("data-action");
-      var styleAttr = (nEl.getAttribute("style") || "").toLowerCase();
-      var computedCursor = "";
-      try {
-        computedCursor = (window.getComputedStyle(nEl).cursor || "").toLowerCase();
-      } catch (err) {}
-      if (hasClickAttr || styleAttr.indexOf("cursor:pointer") !== -1 || styleAttr.indexOf("cursor: pointer") !== -1 || computedCursor === "pointer") {
-        nonSemanticClickableCount++;
-      }
-    }
-    if (nonSemanticClickableCount > 0) {
-      lines.push("clickable-div x" + nonSemanticClickableCount + " [NON-SEMANTIC-CLICKABLE]");
+    var nonSemanticClickables = findNonSemanticClickables();
+    if (nonSemanticClickables.length > 0) {
+      lines.push("clickable-div x" + nonSemanticClickables.length + " [NON-SEMANTIC-CLICKABLE]");
     }
 
     for (var t = 0; t < focusTraps.length; t++) {
@@ -1063,6 +1068,7 @@ const HARNESS_RUNTIME_SCRIPT = `
       hasDeadlines: /\\b(deadline|due|cutoff|expires|by\\s+\\d|before\\s+\\d|business\\s+day)\\b/i.test(bodyText),
       hasColorDots: document.querySelectorAll('[class*="dot-"], [class*="status-dot"]').length > 0,
       hasInteractiveControls: document.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [onclick], [data-action]').length > 0,
+      hasActionControls: document.querySelectorAll('button, input, select, textarea, summary, [role="button"], [onclick], [data-action]').length > 0,
       hasImagePlaceholder: hasImagePlaceholder,
       hasHeadingPlaceholder: hasHeadingPlaceholder,
       hasLinkPlaceholder: hasLinkPlaceholder,
@@ -1072,11 +1078,30 @@ const HARNESS_RUNTIME_SCRIPT = `
     var estimatedA11yTokens = compactA11yTree ? Math.ceil(compactA11yTree.length / 4) : 0;
 
     function finish(violations, passesCount, incompleteCount, errorMsg) {
+      var mergedViolations = Array.isArray(violations) ? violations.slice() : [];
+      var nonSemanticNodes = findNonSemanticClickables();
+      if (nonSemanticNodes.length > 0 && !mergedViolations.some(function (v) { return v && v.id === "non-semantic-clickable"; })) {
+        mergedViolations.push({
+          id: "non-semantic-clickable",
+          impact: "serious",
+          description: "Mouse-only clickable container detected without keyboard button or link semantics.",
+          help: "Clickable elements must use a native button or link so keyboard users can reach them.",
+          helpUrl: "",
+          tags: ["wcag2a", "wcag211", "wcag412"],
+          nodes: nonSemanticNodes.map(function (el) {
+            return {
+              target: [buildSelector(el)],
+              html: String(el.outerHTML || "").slice(0, 180),
+              failureSummary: "Element responds to mouse clicks but cannot be reached or activated with a keyboard."
+            };
+          })
+        });
+      }
       var durationMs = Math.max(1, Math.round(performance.now() - t0));
       var payload = {
         timestamp: new Date().toISOString(),
         durationMs: durationMs,
-        violations: violations,
+        violations: mergedViolations,
         passesCount: passesCount,
         incompleteCount: incompleteCount,
         focusNodes: focusNodes,
