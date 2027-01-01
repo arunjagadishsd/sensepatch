@@ -140,7 +140,7 @@ Verify live status via `GET /api/health` (returns `{ "configured": true }` or `{
 <!-- BENCHMARK:START -->
 ### SensePatch 25-Case Benchmark (measured)
 
-Run: 2027-01-01T14:51:19.056Z · Commit `b748641` · [Full methodology, evidence, failures, and reproducibility](BENCHMARK.md)
+Run: 2027-01-01T16:10:39.644Z · Commit `ce355a2` · [Full methodology, evidence, failures, and reproducibility](BENCHMARK.md)
 
 | Metric | axe-core alone | SensePatch + Gemini |
 | --- | ---: | ---: |
@@ -150,6 +150,6 @@ Run: 2027-01-01T14:51:19.056Z · Commit `b748641` · [Full methodology, evidence
 | Closed-loop repair pass rate (6 curated cases) | — | 6/6 (100.0%) |
 
 - Semantic API: 25/25 live calls ok; 0 cache hits; TTS calls: 0.
-- Latency medians: 52 ms raw axe · 222 ms harness audit · 470 ms semantic API · 864 ms end-to-end audit; 9.66 s repair.
+- Latency medians: 51 ms raw axe · 225 ms harness audit · 455 ms semantic API · 872 ms end-to-end audit; 10.46 s repair.
 - Reproduce locally: run `npm run build`, then `npm run start`, then `npm run benchmark` in another PowerShell terminal (details: [BENCHMARK.md](BENCHMARK.md)).
 <!-- BENCHMARK:END -->

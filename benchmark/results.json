@@ -1,19 +1,19 @@
 {
   "meta": {
-    "generatedAt": "2027-01-01T14:51:19.056Z",
+    "generatedAt": "2027-01-01T16:10:39.644Z",
     "baseUrl": "http://localhost:3000",
-    "runNonce": "877b2e7fca0d",
+    "runNonce": "3185564a84ae",
     "health": {
       "configured": true
     },
     "codeIdentity": {
-      "head": "b7486412774c3fa823bcb222377da6e495cf498f",
-      "shortHead": "b748641",
-      "commitDate": "2027-01-01T20:20:50+05:30",
+      "head": "ce355a2f0741c4c756eef4b0ca9cd1d2bda7c66e",
+      "shortHead": "ce355a2",
+      "commitDate": "2027-01-01T21:40:23+05:30",
       "dirty": false,
       "trackedChanges": [],
       "sourceSha256": {
-        "src/lib/iframe-harness.ts": "bd44d4d38f182170ca639a70fce4e01024bd3bb71f09bbc27aae80383340a12e",
+        "src/lib/iframe-harness.ts": "3845f5df5dc057fce5ca9b0b2780311f9485136acdd131f04674e8f6a7199af1",
         "src/app/api/audit-semantic/route.ts": "106da700b7c1f695ae35fca4968719ef26e66f9640e07a2e758d97a3869e2e71",
         "src/app/api/compile-patch/route.ts": "0e64e817c2da8df04ece287399959e3b3b7f0e98bcb512412c138c59b6bcb939",
         "src/lib/wcag-gates.ts": "0b1cc5627018ad00c3aca7b3b7b0da2cd592bd1bf0a5b1919a1f46260bc88a13",
@@ -24,7 +24,7 @@
       }
     },
     "sourceHashes": {
-      "src/lib/iframe-harness.ts": "bd44d4d38f182170ca639a70fce4e01024bd3bb71f09bbc27aae80383340a12e",
+      "src/lib/iframe-harness.ts": "3845f5df5dc057fce5ca9b0b2780311f9485136acdd131f04674e8f6a7199af1",
       "public/axe.min.js": "b6801335d3edaf64898c92d70d8684f1727396f06f3ed7ca811c6f7412d375ab"
     },
     "runtime": {
@@ -176,22 +176,22 @@
       "errorDetails": []
     },
     "latency": {
-      "rawAxeMs": 52,
-      "rawAxeMinMs": 45,
-      "rawAxeMaxMs": 1212,
-      "harnessWallMs": 222,
-      "harnessWallMinMs": 208,
-      "harnessWallMaxMs": 276,
-      "semanticLatencyMs": 470,
-      "semanticLatencyMinMs": 381,
-      "semanticLatencyMaxMs": 647,
-      "endToEndMs": 864,
-      "endToEndMinMs": 779,
-      "endToEndMaxMs": 1034,
+      "rawAxeMs": 51,
+      "rawAxeMinMs": 47,
+      "rawAxeMaxMs": 1287,
+      "harnessWallMs": 225,
+      "harnessWallMinMs": 204,
+      "harnessWallMaxMs": 248,
+      "semanticLatencyMs": 455,
+      "semanticLatencyMinMs": 338,
+      "semanticLatencyMaxMs": 626,
+      "endToEndMs": 872,
+      "endToEndMinMs": 743,
+      "endToEndMaxMs": 1043,
       "endToEndCount": 25,
-      "repairMedianSec": 9.665,
-      "repairMinSec": 7.24,
-      "repairMaxSec": 18.81,
+      "repairMedianSec": 10.455,
+      "repairMinSec": 7.63,
+      "repairMaxSec": 18.43,
       "repairLatencyCount": 6
     },
     "networkCounts": {
@@ -232,31 +232,34 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 1212,
+        "durationMs": 1287,
         "passesCount": 29,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 1441,
+        "wallMs": 1504,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:21.341Z",
-        "durationMs": 67,
-        "passesCount": 30,
+        "timestamp": "2027-01-01T16:10:42.081Z",
+        "durationMs": 70,
+        "passesCount": 31,
         "incompleteCount": 0,
         "violations": [],
         "focusTraps": [
           {
             "id": "modal-trap-0",
             "selector": "#rules-dialog",
-            "title": "Modal blocks Escape & traps focus",
-            "description": "Escape key does not dismiss the dialog. ",
+            "title": "Incomplete modal dismissal (Escape blocked)",
+            "description": "Escape key does not dismiss the dialog. Keyboard users can still exit via \"Close\", but standard dialog dismissal is incomplete.",
             "blocksEscape": true,
             "blocksTabEscape": false,
             "hasFocusableClose": true,
             "closeControlSelector": "#rules-close",
-            "severity": "critical"
+            "severity": "serious",
+            "isTrueKeyboardTrap": false,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Close"
           }
         ],
         "modalVerification": [
@@ -265,7 +268,10 @@
             "hasFocusableClose": true,
             "escapeCloses": false,
             "focusContainment": false,
-            "noEscapeTrap": false
+            "noEscapeTrap": false,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Close",
+            "isTrueKeyboardTrap": false
           }
         ],
         "compactA11yTree": "html[lang=en]\nlandmarks: main\nh1 \"Appointment Rescheduling\"\nh2 \"Reschedule Rules\"\nbutton \"Close\"\nbutton \"I Understand\"\nmodal #rules-dialog [BLOCKS-ESC]",
@@ -336,10 +342,10 @@
         },
         "focusNodesCount": 2,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 226,
+        "harnessWallMs": 238,
         "screenshotBytes": 24297,
         "screenshotSha256": "c86df16723258a47af1db9e1169c67f726881aba44c491cb24e4ad9f63fd0b87",
-        "screenshotWallMs": 169,
+        "screenshotWallMs": 184,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -349,8 +355,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 523,
-        "wallMs": 555,
+        "latencyMs": 563,
+        "wallMs": 612,
         "inputTokens": 2061,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -554,8 +560,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1041,
-      "endToEndAuditMs": 950,
+      "flowWallMs": 1131,
+      "endToEndAuditMs": 1034,
       "detection": {
         "expectedId": "modal-escape-blocked",
         "baselineHits": [],
@@ -602,13 +608,13 @@
         "passesCount": 29,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 231,
+        "wallMs": 229,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:22.622Z",
-        "durationMs": 67,
+        "timestamp": "2027-01-01T16:10:43.428Z",
+        "durationMs": 63,
         "passesCount": 31,
         "incompleteCount": 0,
         "violations": [],
@@ -616,13 +622,16 @@
           {
             "id": "modal-trap-0",
             "selector": "#tab-dialog",
-            "title": "Modal traps Tab focus",
-            "description": "Tab keydown is intercepted with fewer than two focusable controls. ",
+            "title": "Modal Tab loop with single control",
+            "description": "Tab keydown is intercepted with fewer than two focusable controls. Keyboard users can still exit via \"Close\", but standard dialog dismissal is incomplete.",
             "blocksEscape": false,
             "blocksTabEscape": true,
             "hasFocusableClose": true,
             "closeControlSelector": "#tab-close",
-            "severity": "critical"
+            "severity": "serious",
+            "isTrueKeyboardTrap": false,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Close"
           }
         ],
         "modalVerification": [
@@ -631,7 +640,10 @@
             "hasFocusableClose": true,
             "escapeCloses": true,
             "focusContainment": false,
-            "noEscapeTrap": true
+            "noEscapeTrap": true,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Close",
+            "isTrueKeyboardTrap": false
           }
         ],
         "compactA11yTree": "html[lang=en]\nlandmarks: main\nh1 \"Session Timeout\"\nh2 \"Session Timeout Notice\"\nbutton \"Close\"\nmodal #tab-dialog [TAB-TRAP]",
@@ -702,10 +714,10 @@
         },
         "focusNodesCount": 1,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 231,
+        "harnessWallMs": 230,
         "screenshotBytes": 22789,
         "screenshotSha256": "f6200698116a1ef540f385dc578bb1657e1403f048cec31350eff302d20290ef",
-        "screenshotWallMs": 168,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -715,8 +727,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 583,
-        "wallMs": 599,
+        "latencyMs": 626,
+        "wallMs": 644,
         "inputTokens": 2053,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -918,8 +930,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1094,
-      "endToEndAuditMs": 998,
+      "flowWallMs": 1134,
+      "endToEndAuditMs": 1043,
       "detection": {
         "expectedId": "modal-tab-trap",
         "baselineHits": [],
@@ -960,17 +972,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 55,
+        "durationMs": 57,
         "passesCount": 31,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 231,
+        "wallMs": 239,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:23.945Z",
-        "durationMs": 67,
+        "timestamp": "2027-01-01T16:10:44.806Z",
+        "durationMs": 68,
         "passesCount": 33,
         "incompleteCount": 0,
         "violations": [],
@@ -979,12 +991,15 @@
             "id": "modal-trap-0",
             "selector": "#close-dialog",
             "title": "Modal close control is not keyboard accessible",
-            "description": "Close element is not a focusable <button>.",
+            "description": "Close element is not a focusable <button>. Keyboard users can still exit via \"Cancel\", but standard dialog dismissal is incomplete.",
             "blocksEscape": false,
             "blocksTabEscape": false,
             "hasFocusableClose": false,
             "closeControlSelector": "#close-span",
-            "severity": "serious"
+            "severity": "serious",
+            "isTrueKeyboardTrap": false,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Cancel"
           }
         ],
         "modalVerification": [
@@ -993,7 +1008,10 @@
             "hasFocusableClose": false,
             "escapeCloses": true,
             "focusContainment": false,
-            "noEscapeTrap": true
+            "noEscapeTrap": true,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Cancel",
+            "isTrueKeyboardTrap": false
           }
         ],
         "compactA11yTree": "html[lang=en]\nlandmarks: main\nh1 \"Confirm Pickup Time\"\nh2 \"Confirm Pickup Time\"\nbutton \"Cancel\"\nbutton \"Confirm\"\nmodal #close-dialog [NONFOCUSABLE-CLOSE]",
@@ -1064,10 +1082,10 @@
         },
         "focusNodesCount": 2,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 224,
+        "harnessWallMs": 226,
         "screenshotBytes": 23075,
         "screenshotSha256": "4ac4f5c079e14e13807208f33589e8106bd8b3245d5e8f839bf4ab35899d1ae3",
-        "screenshotWallMs": 169,
+        "screenshotWallMs": 170,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -1077,8 +1095,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 410,
-        "wallMs": 426,
+        "latencyMs": 401,
+        "wallMs": 416,
         "inputTokens": 2061,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -1286,8 +1304,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 911,
-      "endToEndAuditMs": 819,
+      "flowWallMs": 900,
+      "endToEndAuditMs": 812,
       "detection": {
         "expectedId": "modal-nonfocusable-close-div",
         "baselineHits": [],
@@ -1328,17 +1346,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 56,
+        "durationMs": 59,
         "passesCount": 30,
         "incompleteCount": 1,
         "violations": [],
-        "wallMs": 235,
+        "wallMs": 236,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:25.093Z",
-        "durationMs": 69,
+        "timestamp": "2027-01-01T16:10:45.941Z",
+        "durationMs": 70,
         "passesCount": 32,
         "incompleteCount": 1,
         "violations": [],
@@ -1347,12 +1365,15 @@
             "id": "modal-trap-0",
             "selector": "#minus-dialog",
             "title": "Modal close control is not keyboard accessible",
-            "description": "Close element is not a focusable <button>.",
+            "description": "Close element is not a focusable <button>. Keyboard users can still exit via \"Back\", but standard dialog dismissal is incomplete.",
             "blocksEscape": false,
             "blocksTabEscape": false,
             "hasFocusableClose": false,
             "closeControlSelector": "#minus-close",
-            "severity": "serious"
+            "severity": "serious",
+            "isTrueKeyboardTrap": false,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Back"
           }
         ],
         "modalVerification": [
@@ -1361,7 +1382,10 @@
             "hasFocusableClose": false,
             "escapeCloses": true,
             "focusContainment": false,
-            "noEscapeTrap": true
+            "noEscapeTrap": true,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Back",
+            "isTrueKeyboardTrap": false
           }
         ],
         "compactA11yTree": "html[lang=en]\nlandmarks: main\nh1 \"Payment Plan Summary\"\nh2 \"Payment Plan Summary\"\nbutton \"Back\"\nbutton \"Continue\"\nmodal #minus-dialog [NONFOCUSABLE-CLOSE]",
@@ -1432,7 +1456,7 @@
         },
         "focusNodesCount": 2,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 227,
+        "harnessWallMs": 222,
         "screenshotBytes": 23704,
         "screenshotSha256": "1c579150aa00bcd065c3f3fc272ac5d567eab3f6fb09bb6d745d6d3adfb4bcde",
         "screenshotWallMs": 170,
@@ -1445,8 +1469,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 498,
-        "wallMs": 515,
+        "latencyMs": 463,
+        "wallMs": 480,
         "inputTokens": 2385,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -1697,8 +1721,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1060,
-      "endToEndAuditMs": 912,
+      "flowWallMs": 1031,
+      "endToEndAuditMs": 872,
       "detection": {
         "expectedId": "modal-negative-tabindex-close",
         "baselineHits": [],
@@ -1740,17 +1764,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 46,
+        "durationMs": 47,
         "passesCount": 16,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 222,
+        "wallMs": 217,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:26.370Z",
-        "durationMs": 59,
+        "timestamp": "2027-01-01T16:10:47.188Z",
+        "durationMs": 73,
         "passesCount": 17,
         "incompleteCount": 0,
         "violations": [
@@ -1838,10 +1862,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 221,
+        "harnessWallMs": 225,
         "screenshotBytes": 14942,
         "screenshotSha256": "1f93f16462264748c8097301a4f019828530fa9779161a701854066e13319849",
-        "screenshotWallMs": 172,
+        "screenshotWallMs": 165,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -1851,8 +1875,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 438,
-        "wallMs": 453,
+        "latencyMs": 593,
+        "wallMs": 608,
         "inputTokens": 1695,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -2004,8 +2028,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 943,
-      "endToEndAuditMs": 846,
+      "flowWallMs": 1123,
+      "endToEndAuditMs": 998,
       "detection": {
         "expectedId": "clickable-div-card",
         "baselineHits": [],
@@ -2048,17 +2072,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 45,
+        "durationMs": 50,
         "passesCount": 16,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 226,
+        "wallMs": 227,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:27.530Z",
-        "durationMs": 58,
+        "timestamp": "2027-01-01T16:10:48.525Z",
+        "durationMs": 54,
         "passesCount": 17,
         "incompleteCount": 0,
         "violations": [
@@ -2143,10 +2167,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 208,
+        "harnessWallMs": 204,
         "screenshotBytes": 14275,
         "screenshotSha256": "d92e3d3ec35baa5dd752f7f60fc3a119111f285241f502339cc1d459e0f5aa75",
-        "screenshotWallMs": 167,
+        "screenshotWallMs": 165,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -2156,8 +2180,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 647,
-        "wallMs": 659,
+        "latencyMs": 446,
+        "wallMs": 459,
         "inputTokens": 1693,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -2307,8 +2331,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1182,
-      "endToEndAuditMs": 1034,
+      "flowWallMs": 920,
+      "endToEndAuditMs": 828,
       "detection": {
         "expectedId": "clickable-span-action",
         "baselineHits": [],
@@ -2351,16 +2375,16 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 50,
+        "durationMs": 49,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 219,
+        "wallMs": 222,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:28.930Z",
+        "timestamp": "2027-01-01T16:10:49.668Z",
         "durationMs": 59,
         "passesCount": 19,
         "incompleteCount": 0,
@@ -2446,10 +2470,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 208,
+        "harnessWallMs": 215,
         "screenshotBytes": 16081,
         "screenshotSha256": "03198712c525dc2af6fbb8b3db8d5faac946994844ff9970144af5777e944e1e",
-        "screenshotWallMs": 169,
+        "screenshotWallMs": 167,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -2459,8 +2483,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 395,
-        "wallMs": 410,
+        "latencyMs": 486,
+        "wallMs": 502,
         "inputTokens": 1693,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -2612,8 +2636,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 876,
-      "endToEndAuditMs": 787,
+      "flowWallMs": 1028,
+      "endToEndAuditMs": 884,
       "detection": {
         "expectedId": "clickable-li-step",
         "baselineHits": [],
@@ -2654,17 +2678,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 55,
+        "durationMs": 54,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 232,
+        "wallMs": 225,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:30.099Z",
-        "durationMs": 70,
+        "timestamp": "2027-01-01T16:10:50.957Z",
+        "durationMs": 73,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -2738,10 +2762,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 276,
+        "harnessWallMs": 239,
         "screenshotBytes": 15065,
         "screenshotSha256": "a0149f8cb9645cb521e50c27fd29ef3a29eb9f11fc3c4ee3e7b9cac0786a9c7e",
-        "screenshotWallMs": 152,
+        "screenshotWallMs": 168,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -2751,8 +2775,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 470,
-        "wallMs": 484,
+        "latencyMs": 565,
+        "wallMs": 578,
         "inputTokens": 1457,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -2876,8 +2900,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1045,
-      "endToEndAuditMs": 912,
+      "flowWallMs": 1078,
+      "endToEndAuditMs": 985,
       "detection": {
         "expectedId": "color-status-dots",
         "baselineHits": [],
@@ -2915,17 +2939,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 56,
+        "durationMs": 54,
         "passesCount": 22,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 231,
+        "wallMs": 232,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:31.329Z",
-        "durationMs": 64,
+        "timestamp": "2027-01-01T16:10:52.243Z",
+        "durationMs": 61,
         "passesCount": 23,
         "incompleteCount": 0,
         "violations": [],
@@ -2999,10 +3023,10 @@
         },
         "focusNodesCount": 2,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 222,
+        "harnessWallMs": 232,
         "screenshotBytes": 14120,
         "screenshotSha256": "437a184ebe9c98d72afe56a31e1182000f52029e8885932a6f37d79472059742",
-        "screenshotWallMs": 168,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -3012,8 +3036,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 453,
-        "wallMs": 468,
+        "latencyMs": 405,
+        "wallMs": 419,
         "inputTokens": 2043,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -3206,8 +3230,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 964,
-      "endToEndAuditMs": 858,
+      "flowWallMs": 908,
+      "endToEndAuditMs": 820,
       "detection": {
         "expectedId": "color-form-error",
         "baselineHits": [],
@@ -3243,17 +3267,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 49,
+        "durationMs": 50,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 223,
+        "wallMs": 224,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:32.505Z",
-        "durationMs": 59,
+        "timestamp": "2027-01-01T16:10:53.370Z",
+        "durationMs": 62,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -3330,7 +3354,7 @@
         "harnessWallMs": 220,
         "screenshotBytes": 20840,
         "screenshotSha256": "4450e6ff926283b8a3668467580143a80dee9d751dad3bb732e87c898adb3ba7",
-        "screenshotWallMs": 169,
+        "screenshotWallMs": 167,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -3340,8 +3364,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 487,
-        "wallMs": 501,
+        "latencyMs": 441,
+        "wallMs": 454,
         "inputTokens": 1675,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -3493,8 +3517,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1024,
-      "endToEndAuditMs": 890,
+      "flowWallMs": 1012,
+      "endToEndAuditMs": 841,
       "detection": {
         "expectedId": "color-deadline-urgency",
         "baselineHits": [],
@@ -3533,16 +3557,16 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 50,
+        "durationMs": 48,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 233,
+        "wallMs": 227,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:33.765Z",
+        "timestamp": "2027-01-01T16:10:54.610Z",
         "durationMs": 58,
         "passesCount": 19,
         "incompleteCount": 0,
@@ -3617,7 +3641,7 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 215,
+        "harnessWallMs": 229,
         "screenshotBytes": 18306,
         "screenshotSha256": "e63ef4367dab769b9c5d15b8e04466c4cab96c7b7372977a1419055b01afcbf6",
         "screenshotWallMs": 167,
@@ -3630,8 +3654,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 454,
-        "wallMs": 467,
+        "latencyMs": 494,
+        "wallMs": 507,
         "inputTokens": 1758,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -3796,8 +3820,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 937,
-      "endToEndAuditMs": 849,
+      "flowWallMs": 1036,
+      "endToEndAuditMs": 903,
       "detection": {
         "expectedId": "alt-filename-svg",
         "baselineHits": [],
@@ -3839,17 +3863,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 49,
+        "durationMs": 48,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 231,
+        "wallMs": 228,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:34.932Z",
-        "durationMs": 57,
+        "timestamp": "2027-01-01T16:10:55.880Z",
+        "durationMs": 59,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -3923,10 +3947,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 214,
+        "harnessWallMs": 230,
         "screenshotBytes": 17836,
         "screenshotSha256": "ceec2e2eff3b904a819d11daced945785fd8f328950e49659c369b18854d1f3d",
-        "screenshotWallMs": 167,
+        "screenshotWallMs": 168,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -3936,8 +3960,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 508,
-        "wallMs": 522,
+        "latencyMs": 479,
+        "wallMs": 493,
         "inputTokens": 1750,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -4102,8 +4126,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1035,
-      "endToEndAuditMs": 903,
+      "flowWallMs": 979,
+      "endToEndAuditMs": 891,
       "detection": {
         "expectedId": "alt-generic-svg",
         "baselineHits": [],
@@ -4148,7 +4172,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 55,
+        "durationMs": 49,
         "passesCount": 17,
         "incompleteCount": 0,
         "violations": [
@@ -4167,13 +4191,13 @@
             ]
           }
         ],
-        "wallMs": 235,
+        "wallMs": 233,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:36.210Z",
-        "durationMs": 60,
+        "timestamp": "2027-01-01T16:10:57.083Z",
+        "durationMs": 57,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [
@@ -4258,10 +4282,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 222,
+        "harnessWallMs": 221,
         "screenshotBytes": 17925,
         "screenshotSha256": "6e4d7752394e0a0f3d0e7a8dd657fca610ee837390e26185d1dd7d79a1fb82a8",
-        "screenshotWallMs": 168,
+        "screenshotWallMs": 164,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -4271,8 +4295,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 435,
-        "wallMs": 448,
+        "latencyMs": 477,
+        "wallMs": 489,
         "inputTokens": 1748,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -4435,8 +4459,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 927,
-      "endToEndAuditMs": 838,
+      "flowWallMs": 963,
+      "endToEndAuditMs": 874,
       "detection": {
         "expectedId": "alt-missing-svg",
         "baselineHits": [
@@ -4483,13 +4507,13 @@
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 226,
+        "wallMs": 232,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:37.369Z",
-        "durationMs": 64,
+        "timestamp": "2027-01-01T16:10:58.283Z",
+        "durationMs": 58,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
@@ -4563,10 +4587,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 235,
+        "harnessWallMs": 222,
         "screenshotBytes": 18417,
         "screenshotSha256": "a495903ffd39619246f0e8e672ab74578e3e86456e3a70bdbe6eed2e6f21ccdb",
-        "screenshotWallMs": 169,
+        "screenshotWallMs": 171,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -4576,8 +4600,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 469,
-        "wallMs": 483,
+        "latencyMs": 407,
+        "wallMs": 421,
         "inputTokens": 1748,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -4740,8 +4764,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1011,
-      "endToEndAuditMs": 887,
+      "flowWallMs": 903,
+      "endToEndAuditMs": 814,
       "detection": {
         "expectedId": "alt-empty-svg",
         "baselineHits": [],
@@ -4782,17 +4806,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 61,
+        "durationMs": 60,
         "passesCount": 20,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 238,
+        "wallMs": 239,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:38.619Z",
-        "durationMs": 73,
+        "timestamp": "2027-01-01T16:10:59.441Z",
+        "durationMs": 75,
         "passesCount": 21,
         "incompleteCount": 0,
         "violations": [],
@@ -4894,10 +4918,10 @@
             "announcement": "link \"Read more\" (ambiguous)"
           }
         ],
-        "harnessWallMs": 237,
+        "harnessWallMs": 248,
         "screenshotBytes": 25218,
         "screenshotSha256": "ecbfeb03030555e4236536457ad5542d96c583501d37154d4e0809c1fea2c477",
-        "screenshotWallMs": 169,
+        "screenshotWallMs": 167,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -4907,8 +4931,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 475,
-        "wallMs": 489,
+        "latencyMs": 455,
+        "wallMs": 470,
         "inputTokens": 1767,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -5073,8 +5097,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 985,
-      "endToEndAuditMs": 895,
+      "flowWallMs": 1011,
+      "endToEndAuditMs": 885,
       "detection": {
         "expectedId": "ambiguous-links",
         "baselineHits": [],
@@ -5120,7 +5144,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 53,
+        "durationMs": 51,
         "passesCount": 21,
         "incompleteCount": 0,
         "violations": [
@@ -5139,13 +5163,13 @@
             ]
           }
         ],
-        "wallMs": 229,
+        "wallMs": 215,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:39.816Z",
-        "durationMs": 61,
+        "timestamp": "2027-01-01T16:11:00.644Z",
+        "durationMs": 62,
         "passesCount": 22,
         "incompleteCount": 0,
         "violations": [
@@ -5240,10 +5264,10 @@
             "announcement": "textbox (unlabeled!)"
           }
         ],
-        "harnessWallMs": 224,
+        "harnessWallMs": 223,
         "screenshotBytes": 11855,
         "screenshotSha256": "310ad0312ef8d9a711ca77f017821b80a48eb6834c9cb80396ff7742aefd937e",
-        "screenshotWallMs": 166,
+        "screenshotWallMs": 168,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -5253,8 +5277,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 557,
-        "wallMs": 570,
+        "latencyMs": 338,
+        "wallMs": 352,
         "inputTokens": 2041,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -5445,8 +5469,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1066,
-      "endToEndAuditMs": 960,
+      "flowWallMs": 880,
+      "endToEndAuditMs": 743,
       "detection": {
         "expectedId": "unlabeled-text-input",
         "baselineHits": [
@@ -5490,17 +5514,17 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 48,
+        "durationMs": 52,
         "passesCount": 22,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 223,
+        "wallMs": 227,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:41.104Z",
-        "durationMs": 58,
+        "timestamp": "2027-01-01T16:11:01.755Z",
+        "durationMs": 59,
         "passesCount": 23,
         "incompleteCount": 0,
         "violations": [],
@@ -5584,10 +5608,10 @@
             "announcement": "textbox (unlabeled!)"
           }
         ],
-        "harnessWallMs": 219,
+        "harnessWallMs": 212,
         "screenshotBytes": 12947,
         "screenshotSha256": "0a5d2e7070f40b6308f7db054200f8e98d368bc9c85b4b8fdb68ca0d8a3c759e",
-        "screenshotWallMs": 167,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -5597,8 +5621,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 416,
-        "wallMs": 429,
+        "latencyMs": 450,
+        "wallMs": 465,
         "inputTokens": 2043,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -5789,8 +5813,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 903,
-      "endToEndAuditMs": 815,
+      "flowWallMs": 1088,
+      "endToEndAuditMs": 846,
       "detection": {
         "expectedId": "placeholder-only-input",
         "baselineHits": [],
@@ -5867,13 +5891,13 @@
             ]
           }
         ],
-        "wallMs": 220,
+        "wallMs": 223,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:42.236Z",
-        "durationMs": 61,
+        "timestamp": "2027-01-01T16:11:03.066Z",
+        "durationMs": 62,
         "passesCount": 12,
         "incompleteCount": 0,
         "violations": [
@@ -5968,10 +5992,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 225,
+        "harnessWallMs": 222,
         "screenshotBytes": 19027,
         "screenshotSha256": "604ecbc30d1daae4028989d41b52646c3c50ae4f989f55b5ac560542301fe89c",
-        "screenshotWallMs": 167,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -5981,8 +6005,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 381,
-        "wallMs": 395,
+        "latencyMs": 431,
+        "wallMs": 444,
         "inputTokens": 1462,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -6106,8 +6130,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 946,
-      "endToEndAuditMs": 787,
+      "flowWallMs": 957,
+      "endToEndAuditMs": 835,
       "detection": {
         "expectedId": "missing-landmarks",
         "baselineHits": [
@@ -6152,7 +6176,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 47,
+        "durationMs": 49,
         "passesCount": 15,
         "incompleteCount": 0,
         "violations": [
@@ -6171,13 +6195,13 @@
             ]
           }
         ],
-        "wallMs": 221,
+        "wallMs": 218,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:43.394Z",
-        "durationMs": 58,
+        "timestamp": "2027-01-01T16:11:04.242Z",
+        "durationMs": 60,
         "passesCount": 16,
         "incompleteCount": 0,
         "violations": [
@@ -6262,7 +6286,7 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 212,
+        "harnessWallMs": 226,
         "screenshotBytes": 20646,
         "screenshotSha256": "95c55100ac9f10b25ebed4d550334cafc3f1244f84b5b1b1064d63be5fcef0c9",
         "screenshotWallMs": 168,
@@ -6275,8 +6299,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 386,
-        "wallMs": 399,
+        "latencyMs": 390,
+        "wallMs": 404,
         "inputTokens": 1463,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -6400,8 +6424,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 998,
-      "endToEndAuditMs": 779,
+      "flowWallMs": 945,
+      "endToEndAuditMs": 798,
       "detection": {
         "expectedId": "heading-skip",
         "baselineHits": [
@@ -6445,7 +6469,7 @@
       },
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 46,
+        "durationMs": 47,
         "passesCount": 16,
         "incompleteCount": 0,
         "violations": [
@@ -6469,8 +6493,8 @@
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:44.604Z",
-        "durationMs": 57,
+        "timestamp": "2027-01-01T16:11:05.400Z",
+        "durationMs": 56,
         "passesCount": 17,
         "incompleteCount": 0,
         "violations": [
@@ -6555,7 +6579,7 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 213,
+        "harnessWallMs": 212,
         "screenshotBytes": 13768,
         "screenshotSha256": "920b2d38ced859d1e098eb8a5cc457eff9a7aa629f3123f205e61378dc9e0f77",
         "screenshotWallMs": 168,
@@ -6568,8 +6592,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 470,
-        "wallMs": 483,
+        "latencyMs": 452,
+        "wallMs": 466,
         "inputTokens": 1446,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -6693,8 +6717,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1078,
-      "endToEndAuditMs": 864,
+      "flowWallMs": 1045,
+      "endToEndAuditMs": 846,
       "detection": {
         "expectedId": "low-contrast-notice",
         "baselineHits": [
@@ -6721,17 +6745,17 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 52,
+        "durationMs": 54,
         "passesCount": 19,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 219,
+        "wallMs": 221,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:45.911Z",
-        "durationMs": 61,
+        "timestamp": "2027-01-01T16:11:06.673Z",
+        "durationMs": 63,
         "passesCount": 20,
         "incompleteCount": 0,
         "violations": [],
@@ -6805,10 +6829,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 215,
+        "harnessWallMs": 217,
         "screenshotBytes": 17923,
         "screenshotSha256": "be1c4f62d80f7cc02cc119c5ca24bd33d78dff2f18fa733effc3f3a79cf0fdd3",
-        "screenshotWallMs": 152,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -6818,8 +6842,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 492,
-        "wallMs": 504,
+        "latencyMs": 567,
+        "wallMs": 580,
         "inputTokens": 1450,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -6939,8 +6963,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1003,
-      "endToEndAuditMs": 871,
+      "flowWallMs": 1092,
+      "endToEndAuditMs": 966,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -6961,17 +6985,17 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 63,
+        "durationMs": 61,
         "passesCount": 29,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 251,
+        "wallMs": 243,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:47.188Z",
-        "durationMs": 71,
+        "timestamp": "2027-01-01T16:11:08.031Z",
+        "durationMs": 74,
         "passesCount": 30,
         "incompleteCount": 0,
         "violations": [],
@@ -7045,10 +7069,10 @@
         },
         "focusNodesCount": 3,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 240,
+        "harnessWallMs": 246,
         "screenshotBytes": 21644,
         "screenshotSha256": "008d3d4c3b76061384c6f990d1a51fadc96e2c09bf7213da71aa58bd112a97d9",
-        "screenshotWallMs": 167,
+        "screenshotWallMs": 170,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -7058,8 +7082,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 594,
-        "wallMs": 610,
+        "latencyMs": 435,
+        "wallMs": 447,
         "inputTokens": 2057,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -7246,8 +7270,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1107,
-      "endToEndAuditMs": 1017,
+      "flowWallMs": 951,
+      "endToEndAuditMs": 863,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -7268,17 +7292,17 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 53,
+        "durationMs": 49,
         "passesCount": 25,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 228,
+        "wallMs": 221,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:48.507Z",
-        "durationMs": 64,
+        "timestamp": "2027-01-01T16:11:09.183Z",
+        "durationMs": 66,
         "passesCount": 26,
         "incompleteCount": 0,
         "violations": [],
@@ -7289,7 +7313,10 @@
             "hasFocusableClose": true,
             "escapeCloses": true,
             "focusContainment": true,
-            "noEscapeTrap": true
+            "noEscapeTrap": true,
+            "hasKeyboardExitControl": true,
+            "keyboardExitControl": "Close",
+            "isTrueKeyboardTrap": false
           }
         ],
         "compactA11yTree": "html[lang=en]\nlandmarks: main\nh1 \"Reading Room Schedule\"\nh2 \"Today's Reading Room Schedule\"\nbutton \"View today's schedule\"\nmodal #hours-dialog [ESC-OK] [CLOSE-OK] [TAB-WRAP-OK]",
@@ -7360,7 +7387,7 @@
         },
         "focusNodesCount": 1,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 221,
+        "harnessWallMs": 223,
         "screenshotBytes": 12498,
         "screenshotSha256": "68c172888e3f18c26ae062a30206107413b67d3e1aa1226df643368a3b0d75fd",
         "screenshotWallMs": 168,
@@ -7373,8 +7400,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 391,
-        "wallMs": 404,
+        "latencyMs": 496,
+        "wallMs": 509,
         "inputTokens": 2073,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -7572,8 +7599,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 882,
-      "endToEndAuditMs": 793,
+      "flowWallMs": 1050,
+      "endToEndAuditMs": 900,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -7594,16 +7621,16 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 58,
+        "durationMs": 62,
         "passesCount": 23,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 241,
+        "wallMs": 245,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:49.642Z",
+        "timestamp": "2027-01-01T16:11:10.494Z",
         "durationMs": 69,
         "passesCount": 24,
         "incompleteCount": 0,
@@ -7678,10 +7705,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 235,
+        "harnessWallMs": 244,
         "screenshotBytes": 23984,
         "screenshotSha256": "ffed293050d6617496cfc1fe78b0eae84b655188b6ed71288959e78999abad97",
-        "screenshotWallMs": 173,
+        "screenshotWallMs": 169,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -7691,8 +7718,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 415,
-        "wallMs": 430,
+        "latencyMs": 491,
+        "wallMs": 504,
         "inputTokens": 1791,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -7851,8 +7878,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 990,
-      "endToEndAuditMs": 838,
+      "flowWallMs": 1007,
+      "endToEndAuditMs": 917,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -7873,16 +7900,16 @@
       "expected": null,
       "baselineAxe": {
         "version": "4.14.1",
-        "durationMs": 56,
+        "durationMs": 54,
         "passesCount": 18,
         "incompleteCount": 0,
         "violations": [],
-        "wallMs": 237,
+        "wallMs": 229,
         "pageErrors": [],
         "consoleErrors": []
       },
       "harness": {
-        "timestamp": "2027-01-01T14:51:50.862Z",
+        "timestamp": "2027-01-01T16:11:11.710Z",
         "durationMs": 64,
         "passesCount": 19,
         "incompleteCount": 0,
@@ -7957,10 +7984,10 @@
         },
         "focusNodesCount": 0,
         "flaggedFocusNodes": [],
-        "harnessWallMs": 220,
+        "harnessWallMs": 227,
         "screenshotBytes": 27188,
         "screenshotSha256": "b0bfe5a84df19cc933f5b01fb81672180073f264f233c5f4cefb2de354abacef",
-        "screenshotWallMs": 154,
+        "screenshotWallMs": 170,
         "screenshotError": null,
         "pageErrors": [],
         "consoleErrors": []
@@ -7970,8 +7997,8 @@
         "httpStatus": 200,
         "configured": true,
         "model": "gemini-decision-2",
-        "latencyMs": 475,
-        "wallMs": 488,
+        "latencyMs": 447,
+        "wallMs": 461,
         "inputTokens": 1467,
         "outputTokens": 0,
         "mode": "multimodal",
@@ -8091,8 +8118,8 @@
         "error": null,
         "phase": "initial"
       },
-      "flowWallMs": 1031,
-      "endToEndAuditMs": 862,
+      "flowWallMs": 945,
+      "endToEndAuditMs": 858,
       "detection": {
         "expectedId": null,
         "baselineHits": [],
@@ -8116,24 +8143,24 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 9136,
+          "wallMs": 9932,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChdoNzAzYTdTc1BPeVIzTFVQcHJiNmlBSRIXaDcwM2E3U3NQT3lSM0xVUHByYjZpQUk",
+          "interactionId": "v1_ChZJTkEzYV9uYkxhZXo2OTRQZ2RhSENREhZJTkEzYV9uYkxhZXo2OTRQZ2RhSENR",
           "previousInteractionId": null,
-          "latencyMs": 9109,
-          "outputTokens": 1123,
-          "summary": "Updated the reschedule rules dialog so pressing the Escape key closes it and keyboard focus cycles cleanly within the dialog.",
+          "latencyMs": 9903,
+          "outputTokens": 1176,
+          "summary": "Updated the rules dialog so pressing the Escape key closes it and keyboard focus wraps cleanly between its buttons.",
           "needsHumanReviewCount": 0,
-          "patchedHtmlLength": 3185,
+          "patchedHtmlLength": 3383,
           "error": null,
           "deterministicAfter": {
             "violationCount": 0,
             "focusTrapCount": 0,
             "passesCount": 31,
             "remainingIssues": [],
-            "harnessWallMs": 222,
+            "harnessWallMs": 221,
             "screenshotBytes": 24297,
             "screenshotError": null,
             "pageErrors": []
@@ -8142,8 +8169,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 539,
-            "wallMs": 553,
+            "latencyMs": 474,
+            "wallMs": 488,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 94,
@@ -8267,7 +8294,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 10.17,
+      "repairLatencySec": 10.9,
       "failureReason": null
     },
     {
@@ -8281,17 +8308,17 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 8145,
+          "wallMs": 9100,
           "status": "needs_repair",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChdrcjAzYS1xekNNUE40dDRQamQ2RWtRZxIXa3IwM2EtcXpDTVBONHQ0UGpkNkVrUWc",
+          "interactionId": "v1_ChdLOUEzYTlMUUo2dnd6N3NQdW9UaHVBYxIXSzlBM2E5TFFKNnZ3ejdzUHVvVGh1QWM",
           "previousInteractionId": null,
-          "latencyMs": 8131,
-          "outputTokens": 856,
-          "summary": "Replaced the clickable plan card container with a native button so keyboard users can reach and activate it.",
+          "latencyMs": 9086,
+          "outputTokens": 806,
+          "summary": "Converted the clickable service plan card into a native button so keyboard users can focus and select it.",
           "needsHumanReviewCount": 0,
-          "patchedHtmlLength": 1926,
+          "patchedHtmlLength": 1891,
           "error": null,
           "deterministicAfter": {
             "violationCount": 1,
@@ -8300,8 +8327,8 @@
             "remainingIssues": [
               "non-semantic-clickable (1 node)"
             ],
-            "harnessWallMs": 221,
-            "screenshotBytes": 14942,
+            "harnessWallMs": 233,
+            "screenshotBytes": 14949,
             "screenshotError": null,
             "pageErrors": []
           },
@@ -8310,24 +8337,24 @@
         {
           "turn": 2,
           "httpStatus": 200,
-          "wallMs": 9063,
+          "wallMs": 7716,
           "status": "verified",
           "model": "gemini-helium",
           "fallbackTier": null,
-          "interactionId": "v1_ChdrcjAzYS1xekNNUE40dDRQamQ2RWtRZxIXbTcwM2E0SFpEdE81Njk0UDhmdlhvUVk",
-          "previousInteractionId": "v1_ChdrcjAzYS1xekNNUE40dDRQamQ2RWtRZxIXa3IwM2EtcXpDTVBONHQ0UGpkNkVrUWc",
-          "latencyMs": 9052,
-          "outputTokens": 828,
-          "summary": "Simplified the plan card button markup by removing the inner container around the plan description text.",
+          "interactionId": "v1_ChdLOUEzYTlMUUo2dnd6N3NQdW9UaHVBYxIXTmRBM2EtX0NLdXY2MFBvUG5NelR3UWc",
+          "previousInteractionId": "v1_ChdLOUEzYTlMUUo2dnd6N3NQdW9UaHVBYxIXSzlBM2E5TFFKNnZ3ejdzUHVvVGh1QWM",
+          "latencyMs": 7703,
+          "outputTokens": 803,
+          "summary": "Removed the inner text wrapper inside the plan selection button so the entire control is recognized cleanly as a single native button.",
           "needsHumanReviewCount": 0,
-          "patchedHtmlLength": 1859,
+          "patchedHtmlLength": 1841,
           "error": null,
           "deterministicAfter": {
             "violationCount": 0,
             "focusTrapCount": 0,
             "passesCount": 20,
             "remainingIssues": [],
-            "harnessWallMs": 228,
+            "harnessWallMs": 261,
             "screenshotBytes": 14949,
             "screenshotError": null,
             "pageErrors": []
@@ -8336,8 +8363,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 622,
-            "wallMs": 634,
+            "latencyMs": 555,
+            "wallMs": 568,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 89,
@@ -8461,7 +8488,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 18.81,
+      "repairLatencySec": 18.43,
       "failureReason": null
     },
     {
@@ -8475,24 +8502,24 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 8275,
+          "wallMs": 9095,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChZwTDAzYTZlU09xZXo2OTRQZ2RhSENREhZwTDAzYTZlU09xZXo2OTRQZ2RhSENR",
+          "interactionId": "v1_ChdQdEEzYTlUTUJQYTQ0dDRQLWFMZnNBcxIXUHRBM2E5VE1CUGE0NHQ0UC1hTGZzQXM",
           "previousInteractionId": null,
-          "latencyMs": 8263,
-          "outputTokens": 973,
-          "summary": "Added visible text status labels next to each colored status indicator so status is clear without relying on color alone.",
-          "needsHumanReviewCount": 1,
-          "patchedHtmlLength": 2164,
+          "latencyMs": 9082,
+          "outputTokens": 1122,
+          "summary": "Added visible text status labels next to each colored status dot so service availability is clear without relying on color alone.",
+          "needsHumanReviewCount": 3,
+          "patchedHtmlLength": 2224,
           "error": null,
           "deterministicAfter": {
             "violationCount": 0,
             "focusTrapCount": 0,
             "passesCount": 19,
             "remainingIssues": [],
-            "harnessWallMs": 216,
+            "harnessWallMs": 247,
             "screenshotBytes": 16090,
             "screenshotError": null,
             "pageErrors": []
@@ -8501,11 +8528,11 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 400,
-            "wallMs": 412,
+            "latencyMs": 383,
+            "wallMs": 396,
             "failingGateCount": 0,
             "remainingGateIds": [],
-            "overallScore": 87,
+            "overallScore": 89,
             "error": null
           }
         }
@@ -8517,7 +8544,7 @@
         "configured": true,
         "model": "gemini-decision-2",
         "failingGateIds": [],
-        "overallScore": 87,
+        "overallScore": 89,
         "error": null
       },
       "functionalRegressionCheck": {
@@ -8626,7 +8653,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 9.16,
+      "repairLatencySec": 10.01,
       "failureReason": null
     },
     {
@@ -8640,24 +8667,24 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 12817,
+          "wallMs": 12477,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_ChdycjAzYTlid0J2LXdtTk1QcW8tUG9RZxIXcnIwM2E5YndCdi13bU5NUHFvLVBvUWc",
+          "interactionId": "v1_ChdTTkEzYTVDckJiaXptTk1QdXJLOTBBNBIXU05BM2E1Q3JCYml6bU5NUHVySzkwQTQ",
           "previousInteractionId": null,
-          "latencyMs": 12804,
-          "outputTokens": 2639,
-          "summary": "Replaced the image's filename description with a clear summary of the monthly library visit numbers shown in the chart.",
+          "latencyMs": 12463,
+          "outputTokens": 2683,
+          "summary": "Replaced the chart image's filename description with a clear text summary of the monthly library visit numbers.",
           "needsHumanReviewCount": 1,
-          "patchedHtmlLength": 4093,
+          "patchedHtmlLength": 4094,
           "error": null,
           "deterministicAfter": {
             "violationCount": 0,
             "focusTrapCount": 0,
             "passesCount": 19,
             "remainingIssues": [],
-            "harnessWallMs": 224,
+            "harnessWallMs": 262,
             "screenshotBytes": 18306,
             "screenshotError": null,
             "pageErrors": []
@@ -8666,8 +8693,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 728,
-            "wallMs": 740,
+            "latencyMs": 454,
+            "wallMs": 467,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 94,
@@ -8791,7 +8818,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 14.04,
+      "repairLatencySec": 13.49,
       "failureReason": null
     },
     {
@@ -8805,25 +8832,25 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 8063,
+          "wallMs": 8779,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_Chd2TDAzYTU3NENlNnBtTk1QcWRHejZRZxIXdkwwM2E1NzRDZTZwbU5NUHFkR3o2UWc",
+          "interactionId": "v1_ChdWZEEzYTRPZkktN2c2OTRQcDhLNm9RWRIXVmRBM2E0T2ZJLTdnNjk0UHA4SzZvUVk",
           "previousInteractionId": null,
-          "latencyMs": 8050,
-          "outputTokens": 893,
-          "summary": "Replaced vague link labels with descriptive text so screen reader and keyboard users know where each link leads.",
+          "latencyMs": 8766,
+          "outputTokens": 924,
+          "summary": "Replaced vague link text with descriptive labels so each link clearly explains its destination.",
           "needsHumanReviewCount": 3,
-          "patchedHtmlLength": 1838,
+          "patchedHtmlLength": 1834,
           "error": null,
           "deterministicAfter": {
             "violationCount": 0,
             "focusTrapCount": 0,
             "passesCount": 20,
             "remainingIssues": [],
-            "harnessWallMs": 232,
-            "screenshotBytes": 24531,
+            "harnessWallMs": 243,
+            "screenshotBytes": 23746,
             "screenshotError": null,
             "pageErrors": []
           },
@@ -8831,11 +8858,11 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 480,
-            "wallMs": 493,
+            "latencyMs": 459,
+            "wallMs": 472,
             "failingGateCount": 0,
             "remainingGateIds": [],
-            "overallScore": 94,
+            "overallScore": 95,
             "error": null
           }
         }
@@ -8847,7 +8874,7 @@
         "configured": true,
         "model": "gemini-decision-2",
         "failingGateIds": [],
-        "overallScore": 94,
+        "overallScore": 95,
         "error": null
       },
       "functionalRegressionCheck": {
@@ -8956,7 +8983,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 9.06,
+      "repairLatencySec": 9.76,
       "failureReason": null
     },
     {
@@ -8970,15 +8997,15 @@
         {
           "turn": 1,
           "httpStatus": 200,
-          "wallMs": 6182,
+          "wallMs": 6650,
           "status": "verified",
           "model": "gemini-4-hydrogen",
           "fallbackTier": null,
-          "interactionId": "v1_Chd4YjAzYTludERJSzltTk1QX19mdW1BMBIXeGIwM2E5bnRESUs5bU5NUF9fZnVtQTA",
+          "interactionId": "v1_ChdYOUEzYTdDS0VfLXhtTk1QOC0ySi1RcxIXWDlBM2E3Q0tFXy14bU5NUDgtMkotUXM",
           "previousInteractionId": null,
-          "latencyMs": 6171,
-          "outputTokens": 694,
-          "summary": "Fixed the skipped heading levels so the page follows a logical outline from the main title to the section headings.",
+          "latencyMs": 6636,
+          "outputTokens": 688,
+          "summary": "Fixed the heading structure so section headings follow the main page title in logical order.",
           "needsHumanReviewCount": 0,
           "patchedHtmlLength": 1628,
           "error": null,
@@ -8987,7 +9014,7 @@
             "focusTrapCount": 0,
             "passesCount": 16,
             "remainingIssues": [],
-            "harnessWallMs": 214,
+            "harnessWallMs": 249,
             "screenshotBytes": 20725,
             "screenshotError": null,
             "pageErrors": []
@@ -8996,8 +9023,8 @@
             "status": "ok",
             "configured": true,
             "model": "gemini-decision-2",
-            "latencyMs": 574,
-            "wallMs": 587,
+            "latencyMs": 441,
+            "wallMs": 455,
             "failingGateCount": 0,
             "remainingGateIds": [],
             "overallScore": 94,
@@ -9121,7 +9148,7 @@
           "visibleWordCountPreserved": true
         }
       },
-      "repairLatencySec": 7.24,
+      "repairLatencySec": 7.63,
       "failureReason": null
     }
   ]

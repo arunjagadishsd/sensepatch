@@ -1,13 +1,13 @@
 # SensePatch 25-Case Accessibility Benchmark
 
-Generated: 2027-01-01T14:51:19.056Z
+Generated: 2027-01-01T16:10:39.644Z
 
-- **Code revision:** HEAD `b7486412774c3fa823bcb222377da6e495cf498f` (commit date 2027-01-01T20:20:50+05:30)
+- **Code revision:** HEAD `ce355a2f0741c4c756eef4b0ca9cd1d2bda7c66e` (commit date 2027-01-01T21:40:23+05:30)
 - **Working tree at run time:** clean (no tracked modifications)
-- **Source fingerprint (SHA-256):** `bd44d4d38f182170ca639a70fce4e01024bd3bb71f09bbc27aae80383340a12e` (`src/lib/iframe-harness.ts`), `c54bcff6e1f7432585039387087633aadb5153b67dd140c4d0a6aa11f34015fc` (`benchmark/cases.mjs`), `4386f150016c32775187f822758f7381d95639d3036462c1e9abc03fe64b452c` (`benchmark/run-benchmark.mjs`); all file hashes are in `benchmark/results.json`.
+- **Source fingerprint (SHA-256):** `3845f5df5dc057fce5ca9b0b2780311f9485136acdd131f04674e8f6a7199af1` (`src/lib/iframe-harness.ts`), `c54bcff6e1f7432585039387087633aadb5153b67dd140c4d0a6aa11f34015fc` (`benchmark/cases.mjs`), `4386f150016c32775187f822758f7381d95639d3036462c1e9abc03fe64b452c` (`benchmark/run-benchmark.mjs`); all file hashes are in `benchmark/results.json`.
 - **Runtime:** Node `v26.3.0`, Playwright Chromium `161.0.8219.4`, axe-core `4.14.1`, platform `win32 10.0.26300 x64`, base URL `http://localhost:3000`
 - **Server API configured (from `/api/health`):** `true`
-- **Run nonce:** `877b2e7fca0d`
+- **Run nonce:** `3185564a84ae`
 - **Machine-readable evidence:** `benchmark/results.json` (observed violations, traps, compact a11y trees, semantic gate outputs, repair turns, functional snapshots).
 
 ## 1. Case set and ground truth
@@ -109,12 +109,12 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 
 | Case | Category | Turns | Final compile status | Models used | Final Code Issues | Final Keyboard Traps | Functional preservation | Final semantic failing gates | Repair latency | Outcome |
 | --- | --- | ---: | --- | --- | ---: | ---: | --- | --- | ---: | --- |
-| `modal-escape-blocked` | modal | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 10.17 s | **PASS** |
-| `clickable-div-card` | clickable | 2 | verified | gemini-4-hydrogen, gemini-helium | 0 | 0 | passed | 0 | 18.81 s | **PASS** |
-| `color-status-dots` | color | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 9.16 s | **PASS** |
-| `alt-filename-svg` | alt | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 14.04 s | **PASS** |
-| `ambiguous-links` | links-forms | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 9.06 s | **PASS** |
-| `heading-skip` | structure | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 7.24 s | **PASS** |
+| `modal-escape-blocked` | modal | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 10.90 s | **PASS** |
+| `clickable-div-card` | clickable | 2 | verified | gemini-4-hydrogen, gemini-helium | 0 | 0 | passed | 0 | 18.43 s | **PASS** |
+| `color-status-dots` | color | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 10.01 s | **PASS** |
+| `alt-filename-svg` | alt | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 13.49 s | **PASS** |
+| `ambiguous-links` | links-forms | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 9.76 s | **PASS** |
+| `heading-skip` | structure | 1 | verified | gemini-4-hydrogen | 0 | 0 | passed | 0 | 7.63 s | **PASS** |
 
 - **Repair pass rate:** 6/6 curated cases (100.0%).
 - **Repair pass definition:** Code Issues = 0, Keyboard Traps = 0, and functional preservation passed.
@@ -134,11 +134,11 @@ The benchmark contains **25 independent, self-contained HTML documents** (`bench
 
 | Metric | n | Median | Min | Max | Definition |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Baseline raw axe run | 25 | 52 ms | 45 ms | 1212 ms | Browser-reported `axe.run` duration on raw case HTML |
-| Harness deterministic audit wall | 25 | 222 ms | 208 ms | 276 ms | srcdoc assignment → real `AUDIT_RESULT` postMessage in headless Chromium |
-| Semantic API server latency | 25 | 470 ms | 381 ms | 647 ms | Server-reported `latencyMs` on successful live `/api/audit-semantic` responses |
-| SensePatch end-to-end audit wall | 25 | 864 ms | 779 ms | 1034 ms | Harness wall + screenshot capture + browser semantic fetch wall (successful semantic cases) |
-| Closed-loop repair latency | 6 | 9.66 s | 7.24 s | 18.81 s | First compile request → final re-audit/semantic verification (curated attempted cases) |
+| Baseline raw axe run | 25 | 51 ms | 47 ms | 1287 ms | Browser-reported `axe.run` duration on raw case HTML |
+| Harness deterministic audit wall | 25 | 225 ms | 204 ms | 248 ms | srcdoc assignment → real `AUDIT_RESULT` postMessage in headless Chromium |
+| Semantic API server latency | 25 | 455 ms | 338 ms | 626 ms | Server-reported `latencyMs` on successful live `/api/audit-semantic` responses |
+| SensePatch end-to-end audit wall | 25 | 872 ms | 743 ms | 1043 ms | Harness wall + screenshot capture + browser semantic fetch wall (successful semantic cases) |
+| Closed-loop repair latency | 6 | 10.46 s | 7.63 s | 18.43 s | First compile request → final re-audit/semantic verification (curated attempted cases) |
 
 ## 8. Live API observations and failure disclosures
 
