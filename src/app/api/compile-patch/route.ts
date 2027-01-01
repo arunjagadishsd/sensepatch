@@ -41,6 +41,15 @@ const CompilePatchRequestSchema = z.object({
     )
     .optional(),
   semanticGateIds: z.array(z.string()).optional(),
+  failingSemanticDetails: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        reason: z.string(),
+      }),
+    )
+    .optional(),
   compactA11yTree: z.string().max(20_000).optional(),
   previousInteractionId: z.string().max(256).optional(),
   turn: z.number().int().min(1).max(5).optional(),
@@ -82,9 +91,14 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
       : "- None reported";
 
   const semanticSummary =
-    input.semanticGateIds && input.semanticGateIds.length > 0
-      ? input.semanticGateIds.join(", ")
-      : "None reported";
+    input.failingSemanticDetails && input.failingSemanticDetails.length > 0
+      ? input.failingSemanticDetails
+          .slice(0, 28)
+          .map((g) => `- ${g.id} (${g.label}): ${g.reason}`)
+          .join("\n")
+      : input.semanticGateIds && input.semanticGateIds.length > 0
+        ? input.semanticGateIds.join(", ")
+        : "None reported";
 
   const repairSection =
     turn > 1 || input.failureReport
@@ -103,6 +117,10 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
     "5. Name all icon-only buttons/controls and ensure every close/dismiss control is a real <button> reachable via Tab.",
     "6. Ensure any modal/dialog supports Escape key dismissal (add concise inline JS if needed) and never traps keyboard focus permanently.",
     "7. Preserve the original layout style and keep scripts/styles self-contained and safe.",
+    "8. Structure the page with clear semantic landmarks (<header>, <main>, <section aria-labelledby=\"...\">, <footer>) and a strict logical heading hierarchy (h1 -> h2 -> h3).",
+    "9. Mark decorative SVGs/icons with aria-hidden=\"true\" and give every informative chart/graphic both a descriptive alt attribute AND a concise visible text summary.",
+    "10. Add concise inline format hints (linked via aria-describedby) and accessible error-recovery guidance (role=\"alert\" or aria-live=\"polite\" status region) for form inputs, and state any deadlines plus consequences in clear plain language.",
+    "11. Ensure every link clearly describes its destination and notes when it opens a modal dialog or external resource (no generic 'click here' or 'read more').",
     "",
     "DETERMINISTIC AXE VIOLATIONS:",
     violationSummary,

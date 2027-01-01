@@ -288,6 +288,8 @@ export function SensePatchStudio() {
   const [visionLens, setVisionLens] = useState<VisionLensMode>("default");
   const [activeTab, setActiveTab] = useState<RightTabId>("findings");
   const [showCustomModal, setShowCustomModal] = useState<boolean>(false);
+  const [showSurfacesModal, setShowSurfacesModal] = useState<boolean>(false);
+  const [copiedSurfaceKey, setCopiedSurfaceKey] = useState<string | null>(null);
   const [customHtmlInput, setCustomHtmlInput] = useState<string>("");
   const [showTelemetryPopover, setShowTelemetryPopover] =
     useState<boolean>(false);
@@ -436,23 +438,47 @@ export function SensePatchStudio() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showCustomModal]);
 
+  useEffect(() => {
+    if (!showSurfacesModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowSurfacesModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showSurfacesModal]);
+
+  const handleCopySurface = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedSurfaceKey(key);
+      window.setTimeout(() => {
+        setCopiedSurfaceKey((prev) => (prev === key ? null : prev));
+      }, 1600);
+    } catch {
+      // ignore clipboard errors in restricted contexts
+    }
+  };
+
   // Run Decision 2 semantic audit after a deterministic audit finishes
   const runSemanticAudit = useCallback(
-    async (detResult: DeterministicAuditResult, htmlSnapshot: string) => {
+    async (
+      detResult: DeterministicAuditResult,
+      htmlSnapshot: string
+    ): Promise<SemanticGateResult | null> => {
       if (!apiConfigured) {
         setTelemetry((prev) => ({
           ...prev,
           apiConfigured: false,
           decisionMode: "unconfigured",
         }));
-        return;
+        return null;
       }
 
       const htmlHash = computeSimpleHash(
         `${activePresetIdRef.current}:${htmlSnapshot}`
       );
       if (lastSemanticHashRef.current === htmlHash) {
-        return;
+        return null;
       }
       lastSemanticHashRef.current = htmlHash;
 
@@ -485,8 +511,10 @@ export function SensePatchStudio() {
           decisionMode: data.mode,
           cacheHit: data.cacheHit,
         }));
+        return data;
       } catch {
         setSemanticResult(null);
+        return null;
       } finally {
         setIsAuditingSemantic(false);
       }
@@ -737,13 +765,18 @@ export function SensePatchStudio() {
 
     let workingHtml = currentHtml;
     let workingAudit: DeterministicAuditResult = auditResult;
+    let workingSemantic: SemanticGateResult | null = semanticResult;
     let previousInteractionId: string | undefined;
     let failureReport: string | undefined;
-    const semanticGateIds = semanticResult?.failingGateIds ?? [];
     const collectedTurns: PatchCompileTurn[] = [];
 
     try {
       for (let turn = 1; turn <= 3; turn += 1) {
+        const semanticGateIds = workingSemantic?.failingGateIds ?? [];
+        const failingSemanticDetails = (workingSemantic?.gates ?? [])
+          .filter((g) => !g.passed)
+          .map((g) => ({ id: g.id, label: g.label, reason: g.reason }));
+
         setCompileStatusMessage(
           turn === 1
             ? "Turn 1: Synthesizing WCAG 2.2 AA patch..."
@@ -758,6 +791,7 @@ export function SensePatchStudio() {
             violations: workingAudit.violations,
             focusTraps: workingAudit.focusTraps,
             semanticGateIds,
+            failingSemanticDetails,
             compactA11yTree: workingAudit.compactA11yTree,
             previousInteractionId,
             turn,
@@ -833,16 +867,48 @@ export function SensePatchStudio() {
         };
 
         if (remainingIssues.length === 0) {
+          let nextSemantic: SemanticGateResult | null = null;
+          if (apiConfigured) {
+            lastSemanticHashRef.current = "";
+            nextSemantic = await runSemanticAudit(nextAudit, workingHtml);
+            if (nextSemantic) {
+              workingSemantic = nextSemantic;
+            }
+          }
+
+          const semanticFailCount =
+            nextSemantic && nextSemantic.configured
+              ? nextSemantic.failingGateIds.length
+              : 0;
+
+          if (
+            nextSemantic &&
+            nextSemantic.configured &&
+            semanticFailCount > 2 &&
+            turn < 2
+          ) {
+            const semReasons = nextSemantic.gates
+              .filter((g) => !g.passed)
+              .map((g) => `${g.id} (${g.label}): ${g.reason}`)
+              .join("; ");
+            turnData.status = "needs_repair";
+            collectedTurns.push(turnData);
+            setPatchTurns([...collectedTurns]);
+            setCompileStatusMessage(
+              `Turn ${turn} cleared deterministic checks — running Turn ${turn + 1} to close ${semanticFailCount} semantic gates...`
+            );
+            failureReport = `Deterministic axe-core violations and focus traps are now 0. Keep them at 0 while closing these remaining Decision 2 semantic WCAG 2.2 AA gates: ${semReasons}`;
+            continue;
+          }
+
           turnData.status = "verified";
           collectedTurns.push(turnData);
           setPatchTurns([...collectedTurns]);
           setCompileStatusMessage(
-            `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe-core violations, 0 focus traps.`
+            nextSemantic && nextSemantic.configured
+              ? `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe-core violations, 0 focus traps, ${semanticFailCount} semantic fail${semanticFailCount === 1 ? "" : "s"}.`
+              : `Verified in ${turn} turn${turn > 1 ? "s" : ""} — 0 axe-core violations, 0 focus traps.`
           );
-          lastSemanticHashRef.current = "";
-          if (apiConfigured) {
-            void runSemanticAudit(nextAudit, workingHtml);
-          }
           break;
         }
 
@@ -1048,8 +1114,18 @@ export function SensePatchStudio() {
           </button>
         </nav>
 
-        {/* Right: Telemetry Pill */}
+        {/* Right: Integrations Modal Button + Telemetry Pill */}
         <div className="relative flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSurfacesModal(true)}
+            aria-label="Open Extension, CLI, and MCP integrations"
+            className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-[#18181b] px-2.5 py-1 font-mono text-[11px] text-zinc-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-300 sm:flex"
+          >
+            <Terminal className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+            <span>Ext · CLI · MCP</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowTelemetryPopover((v) => !v)}
@@ -2046,6 +2122,166 @@ export function SensePatchStudio() {
       </main>
 
       {/* Paste Custom HTML Modal */}
+      {showSurfacesModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="surfaces-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div className="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111113] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
+              <div>
+                <h2
+                  id="surfaces-modal-title"
+                  className="text-sm font-semibold text-zinc-100"
+                >
+                  Use SensePatch Everywhere
+                </h2>
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  4 surfaces powered by one live Cloudflare Worker (Gemini Decision 2 + Helium + 3.8 Flash TTS).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSurfacesModal(false)}
+                aria-label="Close integrations modal"
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid gap-3 p-4 sm:grid-cols-2">
+              <div className="rounded-lg border border-emerald-500/30 bg-[#09090b] p-3">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-emerald-300">
+                    1. Web Studio
+                  </span>
+                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                    LIVE
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-zinc-400">
+                  You are here. Zero-login sandboxed preview, 4 sensory lenses, live Gemini TTS, and Turn 1–3 verified patching.
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-zinc-100">
+                    2. Chrome Extension (MV3)
+                  </span>
+                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                    extension/
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-zinc-400">
+                  Audit any real JS SPA or authenticated tab. Load unpacked from <code className="font-mono text-zinc-200">chrome://extensions</code>.
+                </p>
+                <a
+                  href="https://github.com/arunjagadishsd/sensepatch/tree/main/extension"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-2 inline-block text-[11px] font-medium text-emerald-400 underline underline-offset-2 hover:text-emerald-300"
+                >
+                  Open extension folder on GitHub
+                </a>
+              </div>
+
+              <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3 sm:col-span-2">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-zinc-100">
+                    3. CLI &amp; GitHub Action
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopySurface(
+                        "cli",
+                        "node cli/sensepatch.mjs audit index.html --fail-on-error"
+                      )
+                    }
+                    className="flex items-center gap-1 rounded border border-zinc-700 bg-[#18181b] px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-zinc-800"
+                  >
+                    {copiedSurfaceKey === "cli" ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-400" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Clipboard className="h-3 w-3" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="overflow-x-auto rounded border border-zinc-800 bg-zinc-950 px-2.5 py-2 font-mono text-[11px] text-emerald-300">
+                  node cli/sensepatch.mjs audit index.html --fail-on-error
+                </pre>
+              </div>
+
+              <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3 sm:col-span-2">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-zinc-100">
+                    4. Universal MCP Server &amp; Skill (Antigravity, Claude, Cursor, Codex, Windsurf)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopySurface(
+                        "mcp",
+                        JSON.stringify(
+                          {
+                            mcpServers: {
+                              sensepatch: {
+                                command: "node",
+                                args: ["/ABSOLUTE/PATH/TO/sensepatch/mcp/server.mjs"],
+                                env: {
+                                  SENSEPATCH_API_URL:
+                                    "https://sensepatch.arunjagadishsd-843.workers.dev",
+                                },
+                              },
+                            },
+                          },
+                          null,
+                          2
+                        )
+                      )
+                    }
+                    className="flex items-center gap-1 rounded border border-zinc-700 bg-[#18181b] px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-zinc-800"
+                  >
+                    {copiedSurfaceKey === "mcp" ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-400" />
+                        Copied JSON
+                      </>
+                    ) : (
+                      <>
+                        <Clipboard className="h-3 w-3" />
+                        Copy MCP JSON
+                      </>
+                    )}
+                  </button>
+                </div>
+                <p className="mb-2 text-[11px] text-zinc-400">
+                  Install skill: <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-zinc-200">npx skills add arunjagadishsd/sensepatch</code>
+                </p>
+                <pre className="overflow-x-auto rounded border border-zinc-800 bg-zinc-950 px-2.5 py-2 font-mono text-[10px] text-zinc-300">{`{
+  "mcpServers": {
+    "sensepatch": {
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/sensepatch/mcp/server.mjs"],
+      "env": { "SENSEPATCH_API_URL": "https://sensepatch.arunjagadishsd-843.workers.dev" }
+    }
+  }
+}`}</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showCustomModal && (
         <div
           role="dialog"
