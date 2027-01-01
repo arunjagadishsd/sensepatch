@@ -82,10 +82,46 @@ export interface DocumentFeatureFlags {
   hasColorDots: boolean;
   hasInteractiveControls?: boolean;
   hasActionControls?: boolean;
+  hasExternalOrDownloadLinks?: boolean;
+  hasDecorativeGraphics?: boolean;
+  hasIconControls?: boolean;
   hasImagePlaceholder?: boolean;
   hasHeadingPlaceholder?: boolean;
   hasLinkPlaceholder?: boolean;
   hasButtonPlaceholder?: boolean;
+}
+
+export interface DeterministicEvidenceSummary {
+  axeViolationIds: string[];
+  hasMainLandmark: boolean;
+  landmarks: string[];
+  hasH1: boolean;
+  headingCount: number;
+  headingSkipCount: number;
+  linkCount: number;
+  ambiguousLinks: string[];
+  duplicateGenericLinks: string[];
+  rawUrlLinks: string[];
+  inputCount: number;
+  labeledInputCount: number;
+  unlabeledInputs: string[];
+  placeholderOnlyInputs: string[];
+  imageCount: number;
+  missingAltImages: string[];
+  filenameAltImages: string[];
+  genericAltImages: string[];
+  descriptiveAltImages: string[];
+  hasFigureCaptionOrDataTable: boolean;
+  nonSemanticClickables: string[];
+  namelessControls: string[];
+  unhiddenDecorativeCount: number;
+  emptyColorDotCount: number;
+  positiveTabindexCount: number;
+  visualOrderMismatchCount: number;
+  modalCount: number;
+  modalBareGlyphCloseCount: number;
+  focusTrapCount: number;
+  modalVerification: ModalVerificationCheck[];
 }
 
 export interface FocusStepPayload {
@@ -109,6 +145,7 @@ export interface ModalVerificationCheck {
 
 export interface FunctionalSnapshot {
   formCount: number;
+  inputCount?: number;
   buttonCount: number;
   linkCount: number;
   modalCount: number;
@@ -117,13 +154,24 @@ export interface FunctionalSnapshot {
   runtimeErrorCount: number;
   runtimeErrors: string[];
   modalTriggerOpensModal: boolean;
+  modalEscapeDismisses?: boolean;
+  modalFocusContained?: boolean;
+  behavioralProbes?: Array<{
+    id: string;
+    label: string;
+    passed: boolean;
+    detail: string;
+  }>;
 }
 
 export interface FunctionalRegressionChecks {
   runtimeErrorsClear: boolean;
   formCountPreserved: boolean;
+  inputCountPreserved?: boolean;
   buttonCountPreserved: boolean;
+  linkCountPreserved?: boolean;
   modalCountPreserved: boolean;
+  modalTriggerPreserved?: boolean;
   visibleWordCountPreserved: boolean;
 }
 
@@ -133,6 +181,11 @@ export interface FunctionalRegressionCheck {
   baseline: FunctionalSnapshot;
   after: FunctionalSnapshot;
   checks: FunctionalRegressionChecks;
+  evidence?: Array<{
+    check: string;
+    passed: boolean;
+    detail: string;
+  }>;
 }
 
 export interface DeterministicAuditResult {
@@ -148,6 +201,7 @@ export interface DeterministicAuditResult {
   hasModalOpen: boolean;
   htmlLangMissing: boolean;
   features?: DocumentFeatureFlags;
+  deterministicFacts?: DeterministicEvidenceSummary;
   modalVerification?: ModalVerificationCheck[];
   runtimeErrors?: string[];
   functionalSnapshot?: FunctionalSnapshot;
@@ -170,6 +224,14 @@ export interface SemanticGateItem {
   severity: "critical" | "serious" | "moderate";
   reason: string;
   evidence?: string;
+  verificationSource?:
+    | "deterministic_dom"
+    | "multimodal_ai"
+    | "reconciled_by_dom"
+    | "advisory_rubric";
+  advisory?: boolean;
+  rawModelPassed?: boolean;
+  reconciliationNote?: string;
 }
 
 export interface SemanticGateResult {
@@ -182,9 +244,20 @@ export interface SemanticGateResult {
   cacheHit: boolean;
   gates: SemanticGateItem[];
   failingGateIds: string[];
+  actionableFailingGateIds?: string[];
+  advisoryGateIds?: string[];
+  reconciledGateCount?: number;
   overallScore: number;
   skippedGateCount?: number;
   error?: string;
+}
+
+export interface RepairReconciliationSummary {
+  resolvedDeterministicIssues: string[];
+  resolvedSemanticGates: string[];
+  remainingActionableBarriers: string[];
+  advisorySuggestions: string[];
+  inferredWordingForHumanReviewCount: number;
 }
 
 export interface NeedsHumanReviewItem {

@@ -1017,12 +1017,69 @@ const HARNESS_RUNTIME_SCRIPT = `
     return trimmed ? trimmed.split(" ").length : 0;
   }
 
-  function captureFunctionalSnapshot() {
+  function captureFunctionalSnapshot(trapReport) {
     var modalList = collectModalElements();
     var modalTriggerOpensModal = probeModalTriggerOpensModal();
     var errors = getRuntimeErrors().slice();
+    var inputCount = document.querySelectorAll(
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea'
+    ).length;
+    var verification = trapReport && Array.isArray(trapReport.modalVerification)
+      ? trapReport.modalVerification
+      : [];
+    var modalEscapeDismisses = modalList.length === 0
+      ? true
+      : verification.length > 0 && verification.every(function (m) { return Boolean(m.escapeCloses); });
+    var modalFocusContained = modalList.length === 0
+      ? true
+      : verification.length > 0 && verification.every(function (m) { return Boolean(m.focusContainment); });
+    var behavioralProbes = [
+      {
+        id: "runtime-errors",
+        label: "Runtime JS errors",
+        passed: errors.length === 0,
+        detail: errors.length === 0 ? "0 runtime errors" : errors.join("; ")
+      },
+      {
+        id: "form-controls",
+        label: "Form controls",
+        passed: true,
+        detail: document.querySelectorAll("form").length + " form(s), " + inputCount + " input(s)"
+      },
+      {
+        id: "modal-trigger",
+        label: "Modal trigger",
+        passed: modalList.length === 0 ? true : modalTriggerOpensModal,
+        detail: modalList.length === 0
+          ? "No modals in document"
+          : modalTriggerOpensModal
+            ? "Modal trigger opens dialog"
+            : "No working modal trigger detected"
+      },
+      {
+        id: "modal-escape",
+        label: "Modal Escape dismissal",
+        passed: modalEscapeDismisses,
+        detail: modalList.length === 0
+          ? "No modals in document"
+          : modalEscapeDismisses
+            ? "Escape closes dialog"
+            : "Escape does not close dialog"
+      },
+      {
+        id: "modal-focus-containment",
+        label: "Modal focus containment",
+        passed: modalFocusContained,
+        detail: modalList.length === 0
+          ? "No modals in document"
+          : modalFocusContained
+            ? "Tab wraps inside dialog"
+            : "Tab focus wrapping not confirmed"
+      }
+    ];
     return {
       formCount: document.querySelectorAll("form").length,
+      inputCount: inputCount,
       buttonCount: document.querySelectorAll(
         'button, [role="button"], input[type="button"], input[type="submit"], input[type="reset"]'
       ).length,
@@ -1032,7 +1089,283 @@ const HARNESS_RUNTIME_SCRIPT = `
       visibleWordCount: countVisibleWords(),
       runtimeErrorCount: errors.length,
       runtimeErrors: errors,
-      modalTriggerOpensModal: modalTriggerOpensModal
+      modalTriggerOpensModal: modalTriggerOpensModal,
+      modalEscapeDismisses: modalEscapeDismisses,
+      modalFocusContained: modalFocusContained,
+      behavioralProbes: behavioralProbes
+    };
+  }
+
+  var GENERIC_ALT_RE = /^(image|photo|graphic|icon|logo|picture|banner)$/i;
+  var RAW_URL_LINK_RE = /^(https?:\\/\\/|www\\.|\\/)/i;
+  var GENERIC_LINK_RE = /^(click here|read more|learn more|more|here|view|details|info)$/i;
+  var BARE_GLYPH_CLOSE_RE = /^[x×✕✖]$/i;
+
+  function hasVisibleDataTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      if (isOverlayNode(tables[i])) continue;
+      if (isVisible(tables[i])) return true;
+    }
+    return false;
+  }
+
+  function elementHasFigcaption(el) {
+    var fig = el && el.closest ? el.closest("figure") : null;
+    if (!fig || !fig.querySelector) return false;
+    var cap = fig.querySelector("figcaption");
+    return Boolean(cap && (cap.textContent || "").replace(/\\s+/g, " ").trim());
+  }
+
+  function collectDeterministicFacts(violations, focusNodes, trapReport) {
+    var axeViolationIds = [];
+    if (Array.isArray(violations)) {
+      for (var vi = 0; vi < violations.length; vi++) {
+        if (violations[vi] && violations[vi].id && axeViolationIds.indexOf(violations[vi].id) === -1) {
+          axeViolationIds.push(violations[vi].id);
+        }
+      }
+    }
+
+    var landmarks = [];
+    var landmarkDefs = [
+      { name: "header", selector: 'header, [role="banner"]' },
+      { name: "nav", selector: 'nav, [role="navigation"]' },
+      { name: "main", selector: 'main, [role="main"]' },
+      { name: "footer", selector: 'footer, [role="contentinfo"]' }
+    ];
+    for (var lm = 0; lm < landmarkDefs.length; lm++) {
+      var lmNodes = document.querySelectorAll(landmarkDefs[lm].selector);
+      for (var ln = 0; ln < lmNodes.length; ln++) {
+        if (isOverlayNode(lmNodes[ln]) || !isVisible(lmNodes[ln])) continue;
+        landmarks.push(landmarkDefs[lm].name);
+        break;
+      }
+    }
+    var hasMainLandmark = landmarks.indexOf("main") !== -1;
+
+    var allHeadings = document.querySelectorAll("h1, h2, h3, h4, h5, h6");
+    var hasH1 = false;
+    var headingCount = 0;
+    var headingSkipCount = 0;
+    var prevLevel = 0;
+    for (var hi = 0; hi < allHeadings.length; hi++) {
+      var hEl = allHeadings[hi];
+      if (isOverlayNode(hEl) || !isVisible(hEl)) continue;
+      headingCount++;
+      var level = parseInt(hEl.tagName.slice(1), 10);
+      if (level === 1) hasH1 = true;
+      if (prevLevel > 0 && level > prevLevel + 1) headingSkipCount++;
+      prevLevel = level;
+    }
+
+    var allLinks = document.querySelectorAll("a[href]");
+    var linkCount = 0;
+    var ambiguousLinks = [];
+    var duplicateGenericLinks = [];
+    var rawUrlLinks = [];
+    var genericSeen = {};
+    for (var li = 0; li < allLinks.length; li++) {
+      var aEl = allLinks[li];
+      if (isOverlayNode(aEl) || !isVisible(aEl)) continue;
+      linkCount++;
+      var linkText = (getLabelText(aEl) || "").replace(/\\s+/g, " ").trim();
+      var linkLine = buildSelector(aEl) + (linkText ? ' "' + linkText.slice(0, 40) + '"' : "");
+      if (RAW_URL_LINK_RE.test(linkText)) rawUrlLinks.push(linkLine);
+      if (AMBIGUOUS_LINK_RE.test(linkText)) ambiguousLinks.push(linkLine);
+      if (linkText && GENERIC_LINK_RE.test(linkText)) {
+        var gk = linkText.toLowerCase();
+        if (genericSeen[gk]) {
+          duplicateGenericLinks.push(linkLine);
+        } else {
+          genericSeen[gk] = true;
+        }
+      }
+    }
+
+    var allInputs = document.querySelectorAll(
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea'
+    );
+    var inputCount = 0;
+    var labeledInputCount = 0;
+    var unlabeledInputs = [];
+    var placeholderOnlyInputs = [];
+    for (var ii = 0; ii < allInputs.length; ii++) {
+      var inp = allInputs[ii];
+      if (isOverlayNode(inp) || !isVisible(inp)) continue;
+      inputCount++;
+      var inpLabel = getLabelText(inp);
+      var inpSel = buildSelector(inp);
+      if (inpLabel) {
+        labeledInputCount++;
+      } else {
+        var ph = (inp.getAttribute("placeholder") || "").trim();
+        if (ph) {
+          placeholderOnlyInputs.push(inpSel + ' placeholder="' + ph.slice(0, 32) + '"');
+        } else {
+          unlabeledInputs.push(inpSel);
+        }
+      }
+    }
+
+    var hasDataTable = hasVisibleDataTable();
+    var allImgs = document.querySelectorAll('img, svg[role="img"]');
+    var imageCount = 0;
+    var missingAltImages = [];
+    var filenameAltImages = [];
+    var genericAltImages = [];
+    var descriptiveAltImages = [];
+    var hasFigcaptionAny = false;
+    for (var mi = 0; mi < allImgs.length; mi++) {
+      var imgEl = allImgs[mi];
+      if (isOverlayNode(imgEl) || !isVisible(imgEl)) continue;
+      imageCount++;
+      var isSvgRoleImg = imgEl.tagName.toLowerCase() === "svg";
+      var rawAlt = isSvgRoleImg
+        ? (imgEl.getAttribute("aria-label") || imgEl.getAttribute("title") || "")
+        : (imgEl.getAttribute("alt") || "");
+      var trimmedAlt = rawAlt.replace(/\\s+/g, " ").trim();
+      var imgSel = buildSelector(imgEl);
+      var hasCap = elementHasFigcaption(imgEl);
+      if (hasCap) hasFigcaptionAny = true;
+      var hasDescBy = Boolean((imgEl.getAttribute("aria-describedby") || "").trim());
+      if (!trimmedAlt) {
+        missingAltImages.push(imgSel);
+      } else if (FILENAME_ALT_RE.test(trimmedAlt)) {
+        filenameAltImages.push(imgSel + ' alt="' + trimmedAlt.slice(0, 48) + '"');
+      } else if (GENERIC_ALT_RE.test(trimmedAlt)) {
+        genericAltImages.push(imgSel + ' alt="' + trimmedAlt.slice(0, 48) + '"');
+      } else {
+        var wordCount = trimmedAlt.split(/\\s+/).filter(Boolean).length;
+        if ((trimmedAlt.length >= 12 && wordCount >= 2) || hasCap || hasDataTable || hasDescBy) {
+          descriptiveAltImages.push(trimmedAlt.slice(0, 96));
+        }
+      }
+    }
+
+    var nonSemanticNodes = findNonSemanticClickables();
+    var nonSemanticClickables = [];
+    for (var ni = 0; ni < nonSemanticNodes.length; ni++) {
+      var nsEl = nonSemanticNodes[ni];
+      var nsText = (nsEl.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 32);
+      nonSemanticClickables.push(buildSelector(nsEl) + (nsText ? ' "' + nsText + '"' : ""));
+    }
+
+    var namelessControls = [];
+    if (Array.isArray(focusNodes)) {
+      for (var fi = 0; fi < focusNodes.length; fi++) {
+        if (focusNodes[fi].isNameless) {
+          namelessControls.push(focusNodes[fi].selector + " (" + focusNodes[fi].role + ")");
+        }
+      }
+    }
+
+    var allSvgs = document.querySelectorAll("svg");
+    var unhiddenDecorativeCount = 0;
+    for (var si = 0; si < allSvgs.length; si++) {
+      var svg = allSvgs[si];
+      if (isOverlayNode(svg) || !isVisible(svg)) continue;
+      if ((svg.getAttribute("role") || "").toLowerCase() === "img") continue;
+      if ((svg.getAttribute("aria-hidden") || "").toLowerCase() === "true") continue;
+      if ((svg.getAttribute("aria-label") || "").trim()) continue;
+      if (svg.querySelector && svg.querySelector("title")) continue;
+      var parentBtn = svg.closest ? svg.closest("button, a[href]") : null;
+      if (parentBtn) {
+        var btnText = (parentBtn.textContent || "").replace(/\\s+/g, " ").trim();
+        var btnAria = (parentBtn.getAttribute("aria-label") || "").trim();
+        if (!btnText && !btnAria) continue;
+      }
+      unhiddenDecorativeCount++;
+    }
+
+    var dots = document.querySelectorAll('[class*="dot-"], [class*="status-dot"]');
+    var emptyColorDotCount = 0;
+    for (var di = 0; di < dots.length; di++) {
+      if (isOverlayNode(dots[di])) continue;
+      if (!(dots[di].textContent || "").trim()) emptyColorDotCount++;
+    }
+
+    var tabindexEls = document.querySelectorAll("[tabindex]");
+    var positiveTabindexCount = 0;
+    for (var ti = 0; ti < tabindexEls.length; ti++) {
+      var tEl = tabindexEls[ti];
+      if (isOverlayNode(tEl) || !isVisible(tEl)) continue;
+      var tv = parseInt(tEl.getAttribute("tabindex") || "0", 10);
+      if (!isNaN(tv) && tv > 0) positiveTabindexCount++;
+    }
+
+    var visualOrderMismatchCount = 0;
+    var styledEls = document.querySelectorAll("main *, header *, footer *, section *, div");
+    var maxOrderCheck = Math.min(styledEls.length, 150);
+    for (var oi = 0; oi < maxOrderCheck; oi++) {
+      var oEl = styledEls[oi];
+      if (isOverlayNode(oEl) || !isVisible(oEl)) continue;
+      try {
+        var cs = window.getComputedStyle(oEl);
+        if (cs.flexDirection && cs.flexDirection.indexOf("reverse") !== -1) {
+          visualOrderMismatchCount++;
+        } else if (cs.order && parseInt(cs.order, 10) !== 0) {
+          visualOrderMismatchCount++;
+        }
+      } catch (err) {}
+    }
+
+    var modalList = collectModalElements();
+    var modalBareGlyphCloseCount = 0;
+    for (var mdi = 0; mdi < modalList.length; mdi++) {
+      var mdl = modalList[mdi];
+      var closeRes = findCloseControl(mdl, !isConcealedModal(mdl));
+      if (closeRes && closeRes.selector) {
+        try {
+          var cEl = mdl.querySelector(closeRes.selector) || document.querySelector(closeRes.selector);
+          if (cEl) {
+            var cLabel = (getLabelText(cEl) || "").replace(/\\s+/g, " ").trim();
+            if (!cLabel || BARE_GLYPH_CLOSE_RE.test(cLabel)) {
+              modalBareGlyphCloseCount++;
+            }
+          }
+        } catch (err) {}
+      }
+    }
+
+    var verification = trapReport && Array.isArray(trapReport.modalVerification)
+      ? trapReport.modalVerification
+      : [];
+    var traps = trapReport && Array.isArray(trapReport.focusTraps)
+      ? trapReport.focusTraps
+      : [];
+
+    return {
+      axeViolationIds: axeViolationIds,
+      hasMainLandmark: hasMainLandmark,
+      landmarks: landmarks,
+      hasH1: hasH1,
+      headingCount: headingCount,
+      headingSkipCount: headingSkipCount,
+      linkCount: linkCount,
+      ambiguousLinks: ambiguousLinks,
+      duplicateGenericLinks: duplicateGenericLinks,
+      rawUrlLinks: rawUrlLinks,
+      inputCount: inputCount,
+      labeledInputCount: labeledInputCount,
+      unlabeledInputs: unlabeledInputs,
+      placeholderOnlyInputs: placeholderOnlyInputs,
+      imageCount: imageCount,
+      missingAltImages: missingAltImages,
+      filenameAltImages: filenameAltImages,
+      genericAltImages: genericAltImages,
+      descriptiveAltImages: descriptiveAltImages,
+      hasFigureCaptionOrDataTable: hasFigcaptionAny || hasDataTable,
+      nonSemanticClickables: nonSemanticClickables,
+      namelessControls: namelessControls,
+      unhiddenDecorativeCount: unhiddenDecorativeCount,
+      emptyColorDotCount: emptyColorDotCount,
+      positiveTabindexCount: positiveTabindexCount,
+      visualOrderMismatchCount: visualOrderMismatchCount,
+      modalCount: modalList.length,
+      modalBareGlyphCloseCount: modalBareGlyphCloseCount,
+      focusTrapCount: traps.length,
+      modalVerification: verification
     };
   }
 
@@ -1059,7 +1392,9 @@ const HARNESS_RUNTIME_SCRIPT = `
     return found;
   }
 
-  function buildCompactA11yTree(htmlLangMissing, focusNodes, focusTraps) {
+  function buildCompactA11yTree(htmlLangMissing, focusNodes, trapReport) {
+    var focusTraps = trapReport && Array.isArray(trapReport.focusTraps) ? trapReport.focusTraps : [];
+    var modalVerification = trapReport && Array.isArray(trapReport.modalVerification) ? trapReport.modalVerification : [];
     var lines = [];
     var lang = (document.documentElement.getAttribute("lang") || "").trim();
     lines.push("html[lang=" + (lang ? lang : "MISSING") + "]");
@@ -1067,6 +1402,7 @@ const HARNESS_RUNTIME_SCRIPT = `
     var landmarkNames = [];
     var landmarkDefs = [
       { name: "header", selector: 'header, [role="banner"]' },
+      { name: "nav", selector: 'nav, [role="navigation"]' },
       { name: "main", selector: 'main, [role="main"]' },
       { name: "footer", selector: 'footer, [role="contentinfo"]' }
     ];
@@ -1119,12 +1455,23 @@ const HARNESS_RUNTIME_SCRIPT = `
     for (var il = 0; il < inputLines.length; il++) lines.push(inputLines[il]);
     for (var ol = 0; ol < otherFocusLines.length; ol++) lines.push(otherFocusLines[ol]);
 
+    var hasTable = hasVisibleDataTable();
     var imgs = document.querySelectorAll("img");
     for (var m = 0; m < imgs.length; m++) {
       if (isOverlayNode(imgs[m])) continue;
       var alt = (imgs[m].getAttribute("alt") || "").trim();
-      var imgFlag = !alt ? " [NO-ALT]" : FILENAME_ALT_RE.test(alt) ? " [FILENAME-ALT]" : "";
-      lines.push('img alt="' + alt.slice(0, 28) + '"' + imgFlag);
+      var imgFlag = !alt
+        ? " [NO-ALT]"
+        : FILENAME_ALT_RE.test(alt)
+          ? " [FILENAME-ALT]"
+          : GENERIC_ALT_RE.test(alt)
+            ? " [GENERIC-ALT]"
+            : "";
+      if (elementHasFigcaption(imgs[m])) imgFlag += " [has-figcaption]";
+      lines.push('img alt="' + alt.slice(0, 96) + '"' + imgFlag);
+    }
+    if (hasTable) {
+      lines.push("[has-data-table]");
     }
 
     var dots = document.querySelectorAll('[class*="dot-"], [class*="status-dot"]');
@@ -1143,8 +1490,10 @@ const HARNESS_RUNTIME_SCRIPT = `
       lines.push("clickable-div x" + nonSemanticClickables.length + " [NON-SEMANTIC-CLICKABLE]");
     }
 
+    var trappedBySelector = {};
     for (var t = 0; t < focusTraps.length; t++) {
       var trap = focusTraps[t];
+      trappedBySelector[trap.selector] = true;
       lines.push(
         "modal " +
           trap.selector +
@@ -1152,6 +1501,18 @@ const HARNESS_RUNTIME_SCRIPT = `
           (trap.blocksTabEscape ? " [TAB-TRAP]" : "") +
           (!trap.hasFocusableClose ? " [NONFOCUSABLE-CLOSE]" : "")
       );
+    }
+    for (var mv = 0; mv < modalVerification.length; mv++) {
+      var mvItem = modalVerification[mv];
+      if (trappedBySelector[mvItem.selector]) continue;
+      if (mvItem.noEscapeTrap && mvItem.hasFocusableClose) {
+        lines.push(
+          "modal " +
+            mvItem.selector +
+            " [ESC-OK] [CLOSE-OK]" +
+            (mvItem.focusContainment ? " [TAB-WRAP-OK]" : "")
+        );
+      }
     }
 
     var maxChars = 1000;
@@ -1299,21 +1660,58 @@ const HARNESS_RUNTIME_SCRIPT = `
         return placeholderRe.test(el.textContent || "") || placeholderRe.test(el.getAttribute("aria-label") || "");
       }
     );
+    var allLinkEls = document.querySelectorAll("a[href]");
+    var hasExternalOrDownloadLinks = false;
+    for (var xl = 0; xl < allLinkEls.length; xl++) {
+      var xEl = allLinkEls[xl];
+      if (isOverlayNode(xEl)) continue;
+      var xHref = (xEl.getAttribute("href") || "").trim();
+      var xTarget = (xEl.getAttribute("target") || "").trim().toLowerCase();
+      if (xTarget === "_blank" || xEl.hasAttribute("download") || /^https?:\\/\\//i.test(xHref)) {
+        hasExternalOrDownloadLinks = true;
+        break;
+      }
+    }
+    var allSvgEls = document.querySelectorAll("svg");
+    var hasDecorativeGraphics = false;
+    for (var dg = 0; dg < allSvgEls.length; dg++) {
+      var dgEl = allSvgEls[dg];
+      if (isOverlayNode(dgEl) || !isVisible(dgEl)) continue;
+      if ((dgEl.getAttribute("role") || "").toLowerCase() !== "img") {
+        hasDecorativeGraphics = true;
+        break;
+      }
+    }
+    var allCtrlEls = document.querySelectorAll('button, a[href], [role="button"], [role="link"]');
+    var hasIconControls = false;
+    for (var ic = 0; ic < allCtrlEls.length; ic++) {
+      var icEl = allCtrlEls[ic];
+      if (isOverlayNode(icEl) || !isVisible(icEl)) continue;
+      var icText = (icEl.textContent || "").replace(/\\s+/g, "").trim();
+      var hasMediaChild = Boolean(icEl.querySelector && icEl.querySelector("svg, img"));
+      if ((!icText && hasMediaChild) || icText.length === 0 || (icText.length <= 2 && !/[a-z0-9]/i.test(icText))) {
+        hasIconControls = true;
+        break;
+      }
+    }
     var features = {
       hasForms: document.querySelectorAll("input, select, textarea, form").length > 0,
       hasModals: document.querySelectorAll('[role="dialog"], .modal, [data-modal]').length > 0 || trapReport.focusTraps.length > 0,
       hasImages: document.querySelectorAll('img, svg[role="img"]').length > 0,
-      hasLinks: document.querySelectorAll("a[href]").length > 0,
+      hasLinks: allLinkEls.length > 0,
       hasDeadlines: /\\b(deadline|due|cutoff|expires|by\\s+\\d|before\\s+\\d|business\\s+day)\\b/i.test(bodyText),
       hasColorDots: document.querySelectorAll('[class*="dot-"], [class*="status-dot"]').length > 0,
       hasInteractiveControls: document.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [onclick], [data-action]').length > 0,
       hasActionControls: document.querySelectorAll('button, input, select, textarea, summary, [role="button"], [onclick], [data-action]').length > 0,
+      hasExternalOrDownloadLinks: hasExternalOrDownloadLinks,
+      hasDecorativeGraphics: hasDecorativeGraphics,
+      hasIconControls: hasIconControls,
       hasImagePlaceholder: hasImagePlaceholder,
       hasHeadingPlaceholder: hasHeadingPlaceholder,
       hasLinkPlaceholder: hasLinkPlaceholder,
       hasButtonPlaceholder: hasButtonPlaceholder
     };
-    var compactA11yTree = buildCompactA11yTree(htmlLangMissing, focusNodes, trapReport.focusTraps);
+    var compactA11yTree = buildCompactA11yTree(htmlLangMissing, focusNodes, trapReport);
     var estimatedA11yTokens = compactA11yTree ? Math.ceil(compactA11yTree.length / 4) : 0;
 
     function finish(violations, passesCount, incompleteCount, errorMsg) {
@@ -1336,7 +1734,8 @@ const HARNESS_RUNTIME_SCRIPT = `
           })
         });
       }
-      var functionalSnapshot = captureFunctionalSnapshot();
+      var deterministicFacts = collectDeterministicFacts(mergedViolations, focusNodes, trapReport);
+      var functionalSnapshot = captureFunctionalSnapshot(trapReport);
       var runtimeErrors = functionalSnapshot.runtimeErrors.slice();
       var durationMs = Math.max(1, Math.round(performance.now() - t0));
       var payload = {
@@ -1353,6 +1752,7 @@ const HARNESS_RUNTIME_SCRIPT = `
         hasModalOpen: trapReport.hasModalOpen,
         htmlLangMissing: htmlLangMissing,
         features: features,
+        deterministicFacts: deterministicFacts,
         runtimeErrors: runtimeErrors,
         functionalSnapshot: functionalSnapshot
       };

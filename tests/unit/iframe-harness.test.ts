@@ -656,6 +656,7 @@ interface AuditPayloadShape {
     runtimeErrorCount: number;
     runtimeErrors: string[];
     modalTriggerOpensModal: boolean;
+    behavioralProbes?: Array<{ id: string; label: string; passed: boolean; detail: string }>;
   };
 }
 
@@ -1100,5 +1101,45 @@ describe("voice command matching and activation", () => {
     expect(clicks).toBe(0);
     expect(focuses).toBe(0);
     expect(h.overlays["highlight-box"].style.display).toBe("block");
+  });
+
+  it("emits deterministicFacts, [ESC-OK] modal proof, and full alt preview in compact a11y tree", () => {
+    const h = createHarnessSandbox({ modalTabHandler: "wrap" });
+    h.flushTimers();
+    const longAlt =
+      "Bar chart of monthly library visits showing 900 in March, 1500 in April, and 2100 in May";
+    const img = createMockElement("img", {
+      attrs: { src: "data:image/svg+xml,<svg/>", alt: longAlt },
+    });
+    h.body.appendChild(img);
+    h.body.appendChild(
+      createMockElement("a", {
+        attrs: { href: "https://example.org/policy", target: "_blank" },
+        text: "Full policy",
+      })
+    );
+
+    const audit = runAuditNow(h) as AuditPayloadShape & {
+      features?: Record<string, unknown>;
+      deterministicFacts?: {
+        modalCount: number;
+        focusTrapCount: number;
+        imageCount: number;
+        descriptiveAltImages: string[];
+        hasMainLandmark: boolean;
+      };
+    };
+    expect(audit.compactA11yTree).toContain(longAlt);
+    expect(audit.compactA11yTree).toContain("[ESC-OK]");
+    expect(audit.compactA11yTree).toContain("[CLOSE-OK]");
+    expect(audit.features?.hasExternalOrDownloadLinks).toBe(true);
+    expect(audit.deterministicFacts).toMatchObject({
+      modalCount: 1,
+      focusTrapCount: 0,
+      imageCount: 1,
+      hasMainLandmark: false,
+    });
+    expect(audit.deterministicFacts?.descriptiveAltImages).toEqual([longAlt]);
+    expect(audit.functionalSnapshot?.behavioralProbes?.length).toBeGreaterThanOrEqual(4);
   });
 });

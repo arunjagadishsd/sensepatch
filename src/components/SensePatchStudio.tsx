@@ -53,6 +53,7 @@ import type {
   NeedsHumanReviewItem,
   PatchCompileTurn,
   PresetId,
+  RepairReconciliationSummary,
   ScreenReaderTtsResponse,
   SemanticGateItem,
   SemanticGateResult,
@@ -67,6 +68,7 @@ import {
 } from "@/lib/presets";
 import { buildSandboxedSrcdoc } from "@/lib/iframe-harness";
 import { buildAgentsManifest } from "@/lib/agent-manifest";
+import { buildFunctionalRegressionCheck } from "@/lib/functional-check";
 
 type RightTabId = "findings" | "source" | "diff" | "tree";
 
@@ -96,27 +98,6 @@ const LENS_OPTIONS: {
     icon: AlertTriangle,
   },
 ];
-
-function buildFunctionalRegressionCheck(
-  baseline: FunctionalSnapshot,
-  after: FunctionalSnapshot
-): FunctionalRegressionCheck {
-  const checks = {
-    runtimeErrorsClear: after.runtimeErrorCount === 0,
-    formCountPreserved: after.formCount >= baseline.formCount,
-    buttonCountPreserved: after.buttonCount >= baseline.buttonCount,
-    modalCountPreserved: after.modalCount >= baseline.modalCount,
-    visibleWordCountPreserved:
-      after.visibleWordCount >= Math.floor(baseline.visibleWordCount * 0.7),
-  };
-  return {
-    passed: Object.values(checks).every(Boolean),
-    runtimeErrors: after.runtimeErrors ?? [],
-    baseline,
-    after,
-    checks,
-  };
-}
 
 function computeSimpleHash(input: string): string {
   let h = 2166136261;
@@ -714,6 +695,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     useState<FunctionalSnapshot | null>(null);
   const [patchedFunctionalSnapshot, setPatchedFunctionalSnapshot] =
     useState<FunctionalSnapshot | null>(null);
+  const [repairReconciliation, setRepairReconciliation] =
+    useState<RepairReconciliationSummary | null>(null);
   const [isAuditingSemantic, setIsAuditingSemantic] = useState<boolean>(false);
   const [patchTurns, setPatchTurns] = useState<PatchCompileTurn[]>([]);
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
@@ -1013,6 +996,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             presetId: activePresetIdRef.current,
             htmlHash,
             features: detResult.features,
+            deterministicFacts: detResult.deterministicFacts,
           }),
         });
 
@@ -1413,6 +1397,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setSemanticResult(null);
     setBaselineFunctionalSnapshot(null);
     setPatchedFunctionalSnapshot(null);
+    setRepairReconciliation(null);
     setCompileStatusMessage(null);
     lastSemanticHashRef.current = "";
     setVisionLens("default");
@@ -1428,6 +1413,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       setSemanticResult(null);
       setBaselineFunctionalSnapshot(null);
       setPatchedFunctionalSnapshot(null);
+      setRepairReconciliation(null);
       setCompileStatusMessage(null);
       lastSemanticHashRef.current = "";
       return;
@@ -1448,6 +1434,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     setSemanticResult(null);
     setBaselineFunctionalSnapshot(null);
     setPatchedFunctionalSnapshot(null);
+    setRepairReconciliation(null);
     setCompileStatusMessage(null);
     lastSemanticHashRef.current = "";
     setShowCustomModal(false);
@@ -1639,6 +1626,18 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
       setBaselineFunctionalSnapshot(baselineSnapshot);
     }
     setPatchedFunctionalSnapshot(null);
+    setRepairReconciliation(null);
+
+    const beforeDeterministicIds = [
+      ...auditResult.violations.map((v) => v.id),
+      ...auditResult.focusTraps.map((t) => `focus-trap: ${t.title}`),
+    ];
+    const beforeSemanticActionableIds = semanticResult?.configured
+      ? (semanticResult.actionableFailingGateIds ??
+        semanticResult.gates
+          .filter((g) => !g.passed && !g.advisory)
+          .map((g) => g.id))
+      : [];
 
     setIsCompiling(true);
     setCompileStep(1);
@@ -1822,9 +1821,23 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
         workingAudit = nextAudit;
         setPatchedFunctionalSnapshot(nextAudit.functionalSnapshot ?? null);
+        const turnFunctionalCheck =
+          baselineSnapshot && nextAudit.functionalSnapshot
+            ? buildFunctionalRegressionCheck(
+                baselineSnapshot,
+                nextAudit.functionalSnapshot
+              )
+            : null;
+        const functionalRegressionIssues =
+          turnFunctionalCheck && !turnFunctionalCheck.passed
+            ? (turnFunctionalCheck.evidence ?? [])
+                .filter((item) => !item.passed)
+                .map((item) => `functional-regression: ${item.check} (${item.detail})`)
+            : [];
         const remainingIssues = [
           ...nextAudit.violations.map((v) => `${v.id} (${v.nodes.length} node)`),
           ...nextAudit.focusTraps.map((t) => `focus-trap: ${t.title}`),
+          ...functionalRegressionIssues,
         ];
 
         turnData.deterministicAfter = {
@@ -1850,6 +1863,28 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             workingHtml,
             turnData.needsHumanReview
           );
+          const afterActionableIds = nextSemantic?.configured
+            ? (nextSemantic.actionableFailingGateIds ??
+              nextSemantic.gates
+                .filter((g) => !g.passed && !g.advisory)
+                .map((g) => g.id))
+            : [];
+          const afterAdvisoryIds = nextSemantic?.configured
+            ? (nextSemantic.advisoryGateIds ??
+              nextSemantic.gates
+                .filter((g) => !g.passed && Boolean(g.advisory))
+                .map((g) => g.id))
+            : [];
+          const resolvedSemanticGates = beforeSemanticActionableIds.filter(
+            (id) => !afterActionableIds.includes(id)
+          );
+          setRepairReconciliation({
+            resolvedDeterministicIssues: beforeDeterministicIds,
+            resolvedSemanticGates,
+            remainingActionableBarriers: afterActionableIds,
+            advisorySuggestions: afterAdvisoryIds,
+            inferredWordingForHumanReviewCount: reviewCount,
+          });
           turnData.status = "verified";
           collectedTurns.push(turnData);
           setPatchTurns([...collectedTurns]);
@@ -1968,6 +2003,12 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         : null,
       modalVerification: auditResult?.modalVerification ?? [],
       functionalRegressionCheck: functionalRegressionCheck ?? null,
+      repairReconciliation: repairReconciliation ?? null,
+      aiInferredWordingForHumanReview: {
+        requiresHumanApproval: true,
+        placeholderCount: actualPlaceholderCount,
+        items: latestTurn?.needsHumanReview ?? [],
+      },
       semanticAudit: semanticResult
         ? {
             configured: semanticResult.configured,
@@ -1978,6 +2019,18 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             outputTokens: semanticResult.outputTokens,
             cacheHit: semanticResult.cacheHit,
             failingGateIds: semanticResult.failingGateIds,
+            actionableFailingGateIds:
+              semanticResult.actionableFailingGateIds ??
+              semanticResult.failingGateIds,
+            advisoryGateIds: semanticResult.advisoryGateIds ?? [],
+            reconciledGateCount: semanticResult.reconciledGateCount ?? 0,
+            reconciledGates: semanticResult.gates
+              .filter((g) => g.verificationSource === "reconciled_by_dom")
+              .map((g) => ({
+                id: g.id,
+                rawModelProbability: g.probability,
+                reconciliationNote: g.reconciliationNote ?? null,
+              })),
             overallScore: semanticResult.overallScore,
           }
         : null,
@@ -2038,7 +2091,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     : 0;
   const semanticNoulFailureCount =
     semanticResult?.configured
-      ? semanticResult.gates.filter((g) => !g.passed && g.type === "noul")
+      ? semanticResult.gates.filter((g) => !g.passed && !g.advisory && g.type === "noul")
           .length
       : 0;
   const sensePatchExtraCount = auditResult
@@ -3122,14 +3175,32 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                       aria-hidden="true"
                     />
                   )}
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <span className="font-semibold">
                       {functionalRegressionCheck.passed
                         ? "Functionality preserved"
                         : "Functionality regressed after patch"}
                     </span>
+                    {functionalRegressionCheck.evidence &&
+                      functionalRegressionCheck.evidence.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {functionalRegressionCheck.evidence.map((item) => (
+                            <span
+                              key={item.check}
+                              title={item.detail}
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+                                item.passed
+                                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+                                  : "border-amber-500/45 bg-amber-500/15 text-amber-100"
+                              }`}
+                            >
+                              {item.passed ? "✓" : "!"} {item.check}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     {!functionalRegressionCheck.passed && (
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-amber-100/90">
+                      <p className="mt-1 text-[11px] leading-relaxed text-amber-100/90">
                         {[
                           !functionalRegressionCheck.checks.runtimeErrorsClear
                             ? "new runtime errors"
@@ -3137,11 +3208,20 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                           !functionalRegressionCheck.checks.formCountPreserved
                             ? "missing forms"
                             : null,
+                          functionalRegressionCheck.checks.inputCountPreserved === false
+                            ? "missing inputs"
+                            : null,
                           !functionalRegressionCheck.checks.buttonCountPreserved
                             ? "missing buttons"
                             : null,
+                          functionalRegressionCheck.checks.linkCountPreserved === false
+                            ? "missing links"
+                            : null,
                           !functionalRegressionCheck.checks.modalCountPreserved
                             ? "missing popups"
+                            : null,
+                          functionalRegressionCheck.checks.modalTriggerPreserved === false
+                            ? "modal opener stopped working"
                             : null,
                           !functionalRegressionCheck.checks
                             .visibleWordCountPreserved
@@ -3155,11 +3235,40 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   </div>
                 </div>
               )}
+              {repairReconciliation && (
+                <div className="rounded border border-zinc-800 bg-[#111113] px-3 py-2 text-xs text-zinc-200">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">
+                    <span className="text-emerald-300">
+                      Verified fixes: {repairReconciliation.resolvedDeterministicIssues.length}
+                      {repairReconciliation.resolvedSemanticGates.length > 0
+                        ? ` (+${repairReconciliation.resolvedSemanticGates.length} human check${repairReconciliation.resolvedSemanticGates.length === 1 ? "" : "s"})`
+                        : ""}
+                    </span>
+                    <span
+                      className={
+                        repairReconciliation.remainingActionableBarriers.length > 0
+                          ? "text-amber-300"
+                          : "text-zinc-300"
+                      }
+                    >
+                      Actionable left: {repairReconciliation.remainingActionableBarriers.length}
+                    </span>
+                    {repairReconciliation.advisorySuggestions.length > 0 && (
+                      <span className="text-sky-300">
+                        Optional suggestions: {repairReconciliation.advisorySuggestions.length}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
               {latestTurn?.needsHumanReview &&
                 latestTurn.needsHumanReview.length > 0 && (
                   <div className="rounded border border-amber-500/35 bg-amber-950/20 px-3 py-2 text-xs">
                     <p className="font-semibold text-amber-200">
-                      Needs human review ({latestTurn.needsHumanReview.length})
+                      AI-inferred wording — needs human review ({latestTurn.needsHumanReview.length})
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-amber-100/80">
+                      Separated from verified code fixes. Confirm these wording choices before shipping.
                     </p>
                     <ul className="mt-1 space-y-1 text-zinc-200">
                       {latestTurn.needsHumanReview.map((item, idx) => (
@@ -3585,6 +3694,12 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                                     <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs">
                                       {showTechnicalDetails ? (
                                         <>
+                                          {gate.verificationSource ===
+                                            "reconciled_by_dom" && (
+                                            <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-sans text-[11px] text-emerald-200">
+                                              Verified by browser
+                                            </span>
+                                          )}
                                           <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
                                             {gate.wcagCriterion}
                                           </span>

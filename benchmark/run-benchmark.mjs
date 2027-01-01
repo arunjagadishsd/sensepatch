@@ -324,7 +324,17 @@ function normalizeSemantic(fetchResult, extra = {}) {
     gates,
     failingGateIds: Array.isArray(json.failingGateIds)
       ? json.failingGateIds.map(String)
-      : gates.filter((g) => !g.passed).map((g) => g.id),
+      : gates.filter((g) => !g.passed && !g.advisory).map((g) => g.id),
+    actionableFailingGateIds: Array.isArray(json.actionableFailingGateIds)
+      ? json.actionableFailingGateIds.map(String)
+      : Array.isArray(json.failingGateIds)
+        ? json.failingGateIds.map(String)
+        : [],
+    advisoryGateIds: Array.isArray(json.advisoryGateIds)
+      ? json.advisoryGateIds.map(String)
+      : [],
+    reconciledGateCount:
+      typeof json.reconciledGateCount === "number" ? json.reconciledGateCount : 0,
     overallScore: typeof json.overallScore === "number" ? json.overallScore : null,
     skippedGateCount:
       typeof json.skippedGateCount === "number" ? json.skippedGateCount : null,
@@ -340,6 +350,9 @@ function buildSemanticPayload({ audit, screenshotBase64, htmlHash, presetId = "b
     htmlHash,
     features: audit.features,
   };
+  if (audit.deterministicFacts) {
+    payload.deterministicFacts = audit.deterministicFacts;
+  }
   if (screenshotBase64) {
     payload.imageBase64 = screenshotBase64;
     payload.imageMimeType = "image/png";
@@ -357,8 +370,11 @@ function buildFunctionalRegressionCheck(baseline, after) {
       checks: {
         runtimeErrorsClear: false,
         formCountPreserved: false,
+        inputCountPreserved: false,
         buttonCountPreserved: false,
+        linkCountPreserved: false,
         modalCountPreserved: false,
+        modalTriggerPreserved: false,
         visibleWordCountPreserved: false,
       },
     };
@@ -366,8 +382,12 @@ function buildFunctionalRegressionCheck(baseline, after) {
   const checks = {
     runtimeErrorsClear: after.runtimeErrorCount === 0,
     formCountPreserved: after.formCount >= baseline.formCount,
+    inputCountPreserved: (after.inputCount ?? 0) >= (baseline.inputCount ?? 0),
     buttonCountPreserved: after.buttonCount >= baseline.buttonCount,
+    linkCountPreserved: after.linkCount >= baseline.linkCount,
     modalCountPreserved: after.modalCount >= baseline.modalCount,
+    modalTriggerPreserved:
+      !baseline.modalTriggerOpensModal || after.modalTriggerOpensModal,
     visibleWordCountPreserved:
       after.visibleWordCount >= Math.floor(baseline.visibleWordCount * 0.7),
   };

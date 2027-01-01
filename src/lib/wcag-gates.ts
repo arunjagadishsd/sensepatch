@@ -445,6 +445,14 @@ const INTERACTIVE_ONLY_GATES = new Set<string>([
   "icon_no_deceptive_affordance",
 ]);
 
+export const ADVISORY_SCORE_GATE_IDS = new Set<string>([
+  "hierarchy_visual_clarity",
+  "hierarchy_action_affordance",
+  "cognitive_load_simplicity",
+  "cognitive_deadline_clarity",
+  "cognitive_error_recovery",
+]);
+
 /**
  * Filters WCAG_GATES down to checks that actually apply to the audited document.
  * When `features` is omitted, returns all 28 gates (backward-compatible default).
@@ -460,6 +468,24 @@ export function getApplicableGates(
       (features.hasActionControls === false ||
         features.hasInteractiveControls === false) &&
       INTERACTIVE_ONLY_GATES.has(gate.id)
+    ) {
+      return false;
+    }
+    if (
+      features.hasExternalOrDownloadLinks === false &&
+      gate.id === "link_new_window_warning"
+    ) {
+      return false;
+    }
+    if (
+      features.hasDecorativeGraphics === false &&
+      gate.id === "alt_decorative_silenced"
+    ) {
+      return false;
+    }
+    if (
+      features.hasIconControls === false &&
+      gate.id === "icon_no_deceptive_affordance"
     ) {
       return false;
     }

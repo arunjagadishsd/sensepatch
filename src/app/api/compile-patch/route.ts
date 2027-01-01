@@ -145,6 +145,7 @@ function buildPatchPrompt(input: z.infer<typeof CompilePatchRequestSchema>): str
     "5. Use clear semantic landmarks (<header>, <main>, <section>, <footer>) and logical heading order (h1 -> h2 -> h3).",
     "6. Mark decorative SVGs with aria-hidden=\"true\".",
     "7. Preserve the original visual design, existing scripts, and existing copy faithfully.",
+    "8. Keep all existing <form>, <input>, <select>, <textarea>, <button>, <a>, modal opener scripts, and event handlers intact so functionality never regresses.",
     "",
     "DETERMINISTIC AXE VIOLATIONS:",
     violationSummary,

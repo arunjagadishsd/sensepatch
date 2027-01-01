@@ -19,7 +19,49 @@ import {
   WCAG_GATES,
   type WcagGateDefinition,
 } from "@/lib/wcag-gates";
+import { reconcileSemanticGates } from "@/lib/semantic-reconciler";
 import type { SemanticGateItem, SemanticGateResult } from "@/types/audit";
+
+const ModalVerificationSchema = z.object({
+  selector: z.string(),
+  hasFocusableClose: z.boolean(),
+  escapeCloses: z.boolean(),
+  focusContainment: z.boolean(),
+  noEscapeTrap: z.boolean(),
+});
+
+const DeterministicFactsSchema = z.object({
+  axeViolationIds: z.array(z.string()),
+  hasMainLandmark: z.boolean(),
+  landmarks: z.array(z.string()),
+  hasH1: z.boolean(),
+  headingCount: z.number(),
+  headingSkipCount: z.number(),
+  linkCount: z.number(),
+  ambiguousLinks: z.array(z.string()),
+  duplicateGenericLinks: z.array(z.string()),
+  rawUrlLinks: z.array(z.string()),
+  inputCount: z.number(),
+  labeledInputCount: z.number(),
+  unlabeledInputs: z.array(z.string()),
+  placeholderOnlyInputs: z.array(z.string()),
+  imageCount: z.number(),
+  missingAltImages: z.array(z.string()),
+  filenameAltImages: z.array(z.string()),
+  genericAltImages: z.array(z.string()),
+  descriptiveAltImages: z.array(z.string()),
+  hasFigureCaptionOrDataTable: z.boolean(),
+  nonSemanticClickables: z.array(z.string()),
+  namelessControls: z.array(z.string()),
+  unhiddenDecorativeCount: z.number(),
+  emptyColorDotCount: z.number(),
+  positiveTabindexCount: z.number(),
+  visualOrderMismatchCount: z.number(),
+  modalCount: z.number(),
+  modalBareGlyphCloseCount: z.number(),
+  focusTrapCount: z.number(),
+  modalVerification: z.array(ModalVerificationSchema),
+});
 
 const AuditSemanticRequestSchema = z.object({
   compactA11yTree: z.string().min(1).max(20000),
@@ -39,12 +81,16 @@ const AuditSemanticRequestSchema = z.object({
       hasColorDots: z.boolean(),
       hasInteractiveControls: z.boolean().optional(),
       hasActionControls: z.boolean().optional(),
+      hasExternalOrDownloadLinks: z.boolean().optional(),
+      hasDecorativeGraphics: z.boolean().optional(),
+      hasIconControls: z.boolean().optional(),
       hasImagePlaceholder: z.boolean().optional(),
       hasHeadingPlaceholder: z.boolean().optional(),
       hasLinkPlaceholder: z.boolean().optional(),
       hasButtonPlaceholder: z.boolean().optional(),
     })
     .optional(),
+  deterministicFacts: DeterministicFactsSchema.optional(),
 });
 
 function sanitizeErrorMessage(err: unknown): string {
@@ -415,8 +461,15 @@ export async function POST(
     ));
   }
 
-  const { compactA11yTree, imageBase64, imageMimeType, presetId, htmlHash, features } =
-    parsed.data;
+  const {
+    compactA11yTree,
+    imageBase64,
+    imageMimeType,
+    presetId,
+    htmlHash,
+    features,
+    deterministicFacts,
+  } = parsed.data;
 
   const strippedImage = imageBase64 ? stripDataUrlPrefix(imageBase64) : null;
   const hasImage = Boolean(strippedImage && strippedImage.data.length > 0);
@@ -427,7 +480,7 @@ export async function POST(
   const budget = enforceTokenBudget(compactA11yTree, hasImage);
   const treeSignals = extractTreeSignals(budget.trimmedTree);
   const treeGuidance =
-    "Trust explicit tree signals: landmarks: lines list existing landmarks; [labeled] means a control already has a label; [placeholder-only] means no persistent label. Do not report existing landmarks or labeled controls as missing. On simple informational pages, landmarks: main alone is sufficient for landmark coherence, and clean heading+paragraph structure passes visual hierarchy.";
+    "Trust explicit tree signals: landmarks: lines list existing landmarks; [labeled] means a control already has a label; [placeholder-only] means no persistent label; [ESC-OK], [CLOSE-OK], and [TAB-WRAP-OK] mean browser keyboard probing verified the dialog; [has-figcaption] and [has-data-table] mean text equivalents accompany the image; full img alt=\"...\" text describes the image. Do not report existing landmarks, verified modals, or labeled controls as missing. On simple informational pages, landmarks: main alone is sufficient for landmark coherence, and clean heading+paragraph structure passes visual hierarchy.";
   const promptPrefix = `Audit this UI snapshot for WCAG 2.2 AA semantic accessibility.\nMode: ${mode}\n${treeGuidance}\nCompact A11y Tree:\n`;
   const maxPromptTokens =
     MAX_DECISION_INPUT_TOKENS -
@@ -442,7 +495,7 @@ export async function POST(
   const skippedGateCount = WCAG_GATES.length - applicableGates.length;
 
   const cacheKey = hashContent({
-    v: 2,
+    v: 3,
     model: MODELS.DECISION,
     presetId: presetId ?? null,
     htmlHash: htmlHash ?? null,
@@ -450,6 +503,7 @@ export async function POST(
     trimmedTree: budget.trimmedTree,
     imageHash: strippedImage ? hashContent(strippedImage.data) : null,
     features: features ?? null,
+    deterministicFacts: deterministicFacts ?? null,
   });
 
   const cached = getCachedValue<SemanticGateResult>(cacheKey);
@@ -489,17 +543,24 @@ export async function POST(
     const latencyMs = Math.max(1, Date.now() - startedAt);
     const answers = response.answers ?? {};
 
-    const gates: SemanticGateItem[] = applicableGates.map((gate) =>
+    const rawGates: SemanticGateItem[] = applicableGates.map((gate) =>
       parseGateAnswer(gate, answers[gate.id], treeSignals),
     );
-    const failingGateIds = gates
-      .filter((gate) => !gate.passed)
-      .map((gate) => gate.id);
+    const reconciled = reconcileSemanticGates(rawGates, deterministicFacts);
+    const gates = reconciled.gates;
+    const failingGateIds = reconciled.actionableFailingGateIds;
 
     const overallScore =
       gates.length > 0
         ? Math.round(
-            (gates.reduce((sum, gate) => sum + gate.probability, 0) /
+            (gates.reduce(
+              (sum, gate) =>
+                sum +
+                (gate.verificationSource === "reconciled_by_dom" && gate.passed
+                  ? 1
+                  : gate.probability),
+              0,
+            ) /
               gates.length) *
               100,
           )
@@ -528,6 +589,9 @@ export async function POST(
       cacheHit: false,
       gates,
       failingGateIds,
+      actionableFailingGateIds: reconciled.actionableFailingGateIds,
+      advisoryGateIds: reconciled.advisoryGateIds,
+      reconciledGateCount: reconciled.reconciledGateCount,
       overallScore,
       skippedGateCount,
     };

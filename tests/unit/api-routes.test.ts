@@ -583,6 +583,80 @@ describe("API routes", () => {
       expect(ids).not.toContain("icon_controls_named");
       expect(ids).not.toContain("icon_no_deceptive_affordance");
     });
+
+    it("reconciles contradictory model failures when deterministicFacts proves compliance", async () => {
+      mockState.configured = true;
+      mockDecisionsCreate.mockResolvedValueOnce({
+        answers: {
+          focus_escape_dismissal: { noul: 0.05, confidence: 0.9 },
+          icon_interactive_semantics: { noul: 0.1, confidence: 0.85 },
+          hierarchy_landmark_coherence: { score: 1 },
+          hierarchy_visual_clarity: { score: 1 },
+          color_only_form_error: { noul: 0.04, confidence: 0.9 },
+        },
+        usage: { total_input_tokens: 450, total_output_tokens: 0 },
+      });
+
+      const res = await postAuditSemantic(
+        jsonRequest("http://localhost:3000/api/audit-semantic", {
+          compactA11yTree: "html[lang=en]\nlandmarks: main\nmodal #dlg [ESC-OK] [CLOSE-OK]",
+          htmlHash: "unit-test-reconcile-deterministic-facts-1",
+          deterministicFacts: {
+            axeViolationIds: [],
+            hasMainLandmark: true,
+            landmarks: ["main"],
+            hasH1: true,
+            headingCount: 2,
+            headingSkipCount: 0,
+            linkCount: 0,
+            ambiguousLinks: [],
+            duplicateGenericLinks: [],
+            rawUrlLinks: [],
+            inputCount: 1,
+            labeledInputCount: 1,
+            unlabeledInputs: [],
+            placeholderOnlyInputs: [],
+            imageCount: 0,
+            missingAltImages: [],
+            filenameAltImages: [],
+            genericAltImages: [],
+            descriptiveAltImages: [],
+            hasFigureCaptionOrDataTable: false,
+            nonSemanticClickables: [],
+            namelessControls: [],
+            unhiddenDecorativeCount: 0,
+            emptyColorDotCount: 0,
+            positiveTabindexCount: 0,
+            visualOrderMismatchCount: 0,
+            modalCount: 1,
+            modalBareGlyphCloseCount: 0,
+            focusTrapCount: 0,
+            modalVerification: [
+              {
+                selector: "#dlg",
+                hasFocusableClose: true,
+                escapeCloses: true,
+                focusContainment: true,
+                noEscapeTrap: true,
+              },
+            ],
+          },
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await readJson<{
+        failingGateIds: string[];
+        actionableFailingGateIds: string[];
+        advisoryGateIds: string[];
+        reconciledGateCount: number;
+      }>(res);
+      expect(body.reconciledGateCount).toBeGreaterThanOrEqual(3);
+      expect(body.actionableFailingGateIds).not.toContain("focus_escape_dismissal");
+      expect(body.actionableFailingGateIds).not.toContain("icon_interactive_semantics");
+      expect(body.actionableFailingGateIds).not.toContain("hierarchy_landmark_coherence");
+      expect(body.actionableFailingGateIds).toContain("color_only_form_error");
+      expect(body.advisoryGateIds).toContain("hierarchy_visual_clarity");
+    });
   });
 
   describe("POST /api/screen-reader-tts", () => {
