@@ -10,7 +10,11 @@ export const MODELS = {
     "gemma-4-31b-it",
     "gemma-4-26b-a4b-it",
   ] as const,
-  TTS: "gemini-3.8-flash-tts",
+  TTS: "gemini-3.8-flash-lite-tts",
+  TTS_CASCADE: [
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.8-flash-tts",
+  ] as const,
 } as const;
 
 export type PatchModel = (typeof MODELS.PATCH_CASCADE)[number];
@@ -19,6 +23,7 @@ export const ALLOWED_MODELS = new Set<string>([
   MODELS.DECISION,
   ...MODELS.PATCH_CASCADE,
   MODELS.TTS,
+  ...MODELS.TTS_CASCADE,
 ]);
 
 let cachedClient: GoogleGenAI | null = null;

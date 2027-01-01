@@ -1139,7 +1139,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
         }
         const controller = new AbortController();
         ttsAbortRef.current = controller;
-        const safetyTimer = window.setTimeout(() => controller.abort(), 7500);
+        const safetyTimer = window.setTimeout(() => controller.abort(), 11000);
         const requestStartedAt = Date.now();
         let traceRecorded = false;
         try {
@@ -1198,7 +1198,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
             return;
           }
           if (data.audioBase64 && data.mimeType) {
-            const resolvedModel = data.model ?? "gemini-3.8-flash-tts";
+            const resolvedModel = data.model ?? "gemini-3.8-flash-lite-tts";
             if (ttsAudioCacheRef.current.size >= 64) {
               const firstKey = ttsAudioCacheRef.current.keys().next().value;
               if (firstKey !== undefined) {
@@ -2105,16 +2105,75 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
     ? auditResult.violations.filter((v) => v.id === "non-semantic-clickable")
         .length
     : 0;
+  const overlappedSemanticIds = useMemo(() => {
+    const overlap = new Set<string>();
+    if (!auditResult) return overlap;
+    for (const v of auditResult.violations) {
+      if (v.id === "color-contrast") overlap.add("color_muted_hint_legibility");
+      if (
+        v.id === "button-name" ||
+        v.id === "link-name" ||
+        v.id === "input-button-name"
+      ) {
+        overlap.add("icon_controls_named");
+      }
+      if (v.id === "image-alt" || v.id === "svg-img-alt") {
+        overlap.add("alt_meaningful_visual_info");
+        overlap.add("alt_no_filename_text");
+        overlap.add("alt_no_generic_placeholder");
+      }
+      if (v.id === "label" || v.id === "select-name") {
+        overlap.add("cognitive_label_comprehension");
+      }
+      if (v.id === "landmark-one-main" || v.id === "region") {
+        overlap.add("hierarchy_landmark_coherence");
+      }
+      if (v.id === "heading-order" || v.id === "page-has-heading-one") {
+        overlap.add("hierarchy_heading_semantics");
+      }
+      if (v.id === "non-semantic-clickable") {
+        overlap.add("icon_interactive_semantics");
+      }
+    }
+    if (auditResult.focusTraps.length > 0) {
+      overlap.add("focus_no_modal_trap");
+      overlap.add("focus_escape_dismissal");
+      overlap.add("focus_close_control_focusable");
+      overlap.add("icon_close_control_unambiguous");
+    }
+    return overlap;
+  }, [auditResult]);
   const semanticNoulFailureCount =
     semanticResult?.configured
-      ? semanticResult.gates.filter((g) => !g.passed && !g.advisory && g.type === "noul")
-          .length
+      ? semanticResult.gates.filter(
+          (g) =>
+            !g.passed &&
+            !g.advisory &&
+            g.type === "noul" &&
+            !overlappedSemanticIds.has(g.id)
+        ).length
       : 0;
   const sensePatchExtraCount = auditResult
     ? auditResult.focusTraps.length +
       nonSemanticClickableCount +
       semanticNoulFailureCount
     : 0;
+  const actionableSemanticCount = semanticResult?.configured
+    ? (
+        semanticResult.actionableFailingGateIds ??
+        semanticResult.gates
+          .filter((g) => !g.passed && !g.advisory)
+          .map((g) => g.id)
+      ).length
+    : 0;
+  const noRepairNeeded = Boolean(
+    auditResult &&
+      !isAuditingSemantic &&
+      violationsCount === 0 &&
+      focusTrapsCount === 0 &&
+      actionableSemanticCount === 0 &&
+      patchTurns.length === 0
+  );
   const allBarriersFixedAfterPatch = Boolean(
     auditResult &&
       axeRuleCount === 0 &&
@@ -2977,7 +3036,9 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 </p>
               ) : (
                 <p className="truncate text-xs text-zinc-300">
-                  {violationsCount === 0 && focusTrapsCount === 0 && auditResult
+                  {noRepairNeeded
+                    ? "Page passes all automated and actionable human checks — no repair needed."
+                    : violationsCount === 0 && focusTrapsCount === 0 && auditResult
                     ? "No code barriers found in this page."
                     : "Fixes code barriers automatically and re-tests in the live preview."}
                 </p>
@@ -2999,7 +3060,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
               <button
                 type="button"
                 onClick={handleCompileVerifiedPatch}
-                disabled={isCompiling || !auditResult}
+                disabled={isCompiling || !auditResult || noRepairNeeded}
                 className="flex items-center gap-1.5 rounded-md border border-emerald-500/50 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
               >
                 {isCompiling ? (
@@ -3009,6 +3070,8 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                 )}
                 {isCompiling
                   ? `Compiling (${compileElapsedSec.toFixed(1)}s)`
+                  : noRepairNeeded
+                  ? "No repair needed"
                   : "2. Compile Verified Patch"}
               </button>
             </div>

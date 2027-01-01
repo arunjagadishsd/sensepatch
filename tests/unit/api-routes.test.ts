@@ -19,7 +19,11 @@ vi.mock("@/lib/gemini/client", () => ({
       "gemma-4-31b-it",
       "gemma-4-26b-a4b-it",
     ],
-    TTS: "gemini-3.8-flash-tts",
+    TTS: "gemini-3.8-flash-lite-tts",
+    TTS_CASCADE: [
+      "gemini-3.8-flash-lite-tts",
+      "gemini-3.8-flash-tts",
+    ],
   },
   isGeminiConfigured: () => mockState.configured,
   getGeminiClient: () =>
@@ -694,19 +698,57 @@ describe("API routes", () => {
       const body1 = await readJson<{ fallback?: string; configured: boolean }>(res1);
       expect(body1.configured).toBe(true);
       expect(body1.fallback).toBe("web_speech");
-      expect(mockInteractionsCreate).toHaveBeenCalledTimes(1);
+      // Tries primary (lite) once, then cascades once to fallback TTS model
+      expect(mockInteractionsCreate).toHaveBeenCalledTimes(2);
 
+      mockInteractionsCreate.mockRejectedValueOnce(
+        Object.assign(new Error("429 Rate limit exceeded per day"), { status: 429 })
+      );
       const start = Date.now();
       const res2 = await postScreenReaderTts(
         jsonRequest("http://localhost:3000/api/screen-reader-tts", {
-          text: "Second phrase skips Gemini immediately",
+          text: "Second phrase skips primary on cooldown",
         })
       );
       const elapsed = Date.now() - start;
       const body2 = await readJson<{ fallback?: string; latencyMs?: number }>(res2);
       expect(body2.fallback).toBe("web_speech");
-      expect(mockInteractionsCreate).toHaveBeenCalledTimes(1);
+      expect(mockInteractionsCreate).toHaveBeenCalledTimes(3);
       expect(elapsed).toBeLessThan(100);
+    });
+
+    it("cascades from primary gemini-3.8-flash-lite-tts to gemini-3.8-flash-tts on 429", async () => {
+      mockState.configured = true;
+      mockInteractionsCreate
+        .mockRejectedValueOnce(
+          Object.assign(new Error("429 Rate limit exceeded per day"), { status: 429 })
+        )
+        .mockResolvedValueOnce({
+          id: "v1_tts_cascade_ok",
+          output_audio: {
+            type: "audio",
+            data: "UklGRiQAAABXQVZF",
+            mime_type: "audio/wav",
+          },
+        });
+
+      const res = await postScreenReaderTts(
+        jsonRequest("http://localhost:3000/api/screen-reader-tts", {
+          text: "Cascade fallback audio test phrase",
+        })
+      );
+      expect(res.status).toBe(200);
+      const body = await readJson<{
+        configured: boolean;
+        model?: string;
+        audioBase64?: string;
+        fallback?: string;
+      }>(res);
+      expect(body.configured).toBe(true);
+      expect(body.model).toBe("gemini-3.8-flash-tts");
+      expect(body.audioBase64).toBe("UklGRiQAAABXQVZF");
+      expect(body.fallback).toBeUndefined();
+      expect(mockInteractionsCreate).toHaveBeenCalledTimes(2);
     });
 
     it("returns base64 audio on mocked 200 success", async () => {
@@ -728,7 +770,7 @@ describe("API routes", () => {
       expect(res.status).toBe(200);
       const body = await readJson(res);
       expect(body.configured).toBe(true);
-      expect(body.model).toBe("gemini-3.8-flash-tts");
+      expect(body.model).toBe("gemini-3.8-flash-lite-tts");
       expect(body.audioBase64).toBe("UklGRiQAAABXQVZF");
       expect(body.mimeType).toBe("audio/wav");
       const ttsCallArgs = mockInteractionsCreate.mock.calls[0]?.[0] as Record<string, unknown>;
@@ -774,7 +816,7 @@ describe("API routes", () => {
         reason?: string;
       }>(unconfiguredRes);
       expect(unconfigured.configured).toBe(false);
-      expect(unconfigured.model).toBe("gemini-3.8-flash-tts");
+      expect(unconfigured.model).toBe("gemini-3.8-flash-lite-tts");
       expect(unconfigured.latencyMs).toBe(0);
       expect(unconfigured.fallback).toBe("web_speech");
       expect(unconfigured.reason).toContain("GEMINI_API_KEY");
@@ -799,7 +841,7 @@ describe("API routes", () => {
         audioBase64?: string;
       }>(freshRes);
       expect(freshRes.status).toBe(200);
-      expect(fresh.model).toBe("gemini-3.8-flash-tts");
+      expect(fresh.model).toBe("gemini-3.8-flash-lite-tts");
       expect(typeof fresh.latencyMs).toBe("number");
       expect(fresh.latencyMs!).toBeGreaterThanOrEqual(1);
       expect(fresh.audioBase64).toBe("UklGRiQAAABXQVZF");
@@ -813,7 +855,7 @@ describe("API routes", () => {
         audioBase64?: string;
       }>(cachedRes);
       expect(cachedRes.status).toBe(200);
-      expect(cached.model).toBe("gemini-3.8-flash-tts");
+      expect(cached.model).toBe("gemini-3.8-flash-lite-tts");
       expect(cached.latencyMs).toBe(1);
       expect(cached.audioBase64).toBe("UklGRiQAAABXQVZF");
       expect(mockInteractionsCreate).toHaveBeenCalledTimes(1);

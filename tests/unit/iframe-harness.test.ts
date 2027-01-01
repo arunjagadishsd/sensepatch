@@ -1101,12 +1101,19 @@ describe("voice command matching and activation", () => {
     );
 
     h.sendMessage({ type: "VOICE_COMMAND", command: 'focus "Email"' });
+    h.flushTimers();
     expect(lastVoiceResult(h)).toMatchObject({
       matched: true,
       actionText: 'Voice command succeeded: activated "Email".',
       selector: "#voice-email",
       accessibleName: "Email",
     });
+    const lastFocusStep = [...h.postedMessages]
+      .reverse()
+      .find((m) => m.type === "FOCUS_STEP");
+    expect((lastFocusStep?.payload?.node as { selector?: string })?.selector).toBe(
+      "#voice-email"
+    );
     expect(clicks).toBe(0);
     expect(focuses).toBe(0);
     expect(h.overlays["highlight-box"].style.display).toBe("block");

@@ -14,13 +14,19 @@ const ScreenReaderTtsRequestSchema = z.object({
   voice: z.string().max(64).optional(),
 });
 
-const TTS_TIMEOUT_MS = 6500;
-let ttsCooldownUntil = 0;
-let ttsCooldownReason = "";
+const TTS_TIMEOUT_MS = 9000;
+const ttsModelCooldowns = new Map<string, { until: number; reason: string }>();
 
 export function resetTtsCooldown(): void {
-  ttsCooldownUntil = 0;
-  ttsCooldownReason = "";
+  ttsModelCooldowns.clear();
+}
+
+function getTtsCandidateModels(): readonly string[] {
+  const cascade = (MODELS as { TTS_CASCADE?: readonly string[] }).TTS_CASCADE;
+  if (Array.isArray(cascade) && cascade.length > 0) {
+    return cascade;
+  }
+  return [MODELS.TTS];
 }
 
 function sanitizeErrorMessage(err: unknown): string {
@@ -262,8 +268,7 @@ export async function POST(
 
   const { text, voice } = parsed.data;
   const cacheKey = hashContent({
-    v: 1,
-    model: MODELS.TTS,
+    v: 2,
     voice: voice ?? null,
     text,
   });
@@ -280,110 +285,104 @@ export async function POST(
     ));
   }
 
-  if (Date.now() < ttsCooldownUntil) {
-    return withCors(NextResponse.json(
-      {
-        configured: true,
-        model: MODELS.TTS,
-        latencyMs: 1,
-        fallback: "web_speech",
-        reason:
-          ttsCooldownReason ||
-          "Gemini TTS quota cooldown active; using instant browser speech.",
-      },
-      { status: 200 },
-    ));
-  }
-
+  const candidateModels = getTtsCandidateModels();
   const startedAt = Date.now();
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let lastAttemptedModel = candidateModels[0] ?? MODELS.TTS;
+  let lastReason =
+    "Gemini TTS quota cooldown active; using instant browser speech.";
 
-  try {
-    const createPromise = client.interactions.create(
-      {
-        model: MODELS.TTS,
-        input: text,
-        response_modalities: ["audio"],
-        ...(voice
-          ? {
-              generation_config: {
-                speech_config: [{ voice }],
-              },
-            }
-          : {}),
-      },
-      {
-        maxRetries: 0,
-        retries: { strategy: "attempt-count-backoff", maxRetries: 0 },
-        timeout_ms: TTS_TIMEOUT_MS,
-      },
-    );
+  for (const model of candidateModels) {
+    const cooldown = ttsModelCooldowns.get(model);
+    if (cooldown && Date.now() < cooldown.until) {
+      lastAttemptedModel = model;
+      lastReason = cooldown.reason || lastReason;
+      continue;
+    }
 
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => {
-        reject(new Error(`Gemini TTS timed out after ${TTS_TIMEOUT_MS}ms`));
-      }, TTS_TIMEOUT_MS);
-    });
-
-    const interaction = await Promise.race([createPromise, timeoutPromise]);
-    if (timeoutId !== undefined) clearTimeout(timeoutId);
-
-    const latencyMs = Math.max(1, Date.now() - startedAt);
-    const extracted = extractAudioFromInteraction(interaction);
-
-    if (!extracted) {
-      return withCors(NextResponse.json(
+    lastAttemptedModel = model;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const createPromise = client.interactions.create(
         {
-          configured: true,
-          model: MODELS.TTS,
-          latencyMs,
-          fallback: "web_speech",
-          reason: "No audio payload returned by Gemini TTS; falling back to Web Speech.",
+          model,
+          input: text,
+          response_modalities: ["audio"],
+          ...(voice
+            ? {
+                generation_config: {
+                  speech_config: [{ voice }],
+                },
+              }
+            : {}),
         },
-        { status: 200 },
-      ));
-    }
+        {
+          maxRetries: 0,
+          retries: { strategy: "attempt-count-backoff", maxRetries: 0 },
+          timeout_ms: TTS_TIMEOUT_MS,
+        },
+      );
 
-    const playable = ensureBrowserPlayableAudio(
-      extracted.audioBase64,
-      extracted.mimeType,
-    );
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error(`Gemini TTS timed out after ${TTS_TIMEOUT_MS}ms`));
+        }, TTS_TIMEOUT_MS);
+      });
 
-    const responsePayload: ScreenReaderTtsResponse = {
-      configured: true,
-      model: MODELS.TTS,
-      audioBase64: playable.audioBase64,
-      mimeType: playable.mimeType,
-      latencyMs,
-    };
+      const interaction = await Promise.race([createPromise, timeoutPromise]);
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
 
-    setCachedValue(cacheKey, responsePayload);
-    return withCors(NextResponse.json(responsePayload, { status: 200 }));
-  } catch (err) {
-    if (timeoutId !== undefined) clearTimeout(timeoutId);
-    const latencyMs = Math.max(1, Date.now() - startedAt);
-    const reason = sanitizeErrorMessage(err);
-    const statusCode =
-      err && typeof err === "object" && "status" in err
-        ? (err as { status?: number }).status
-        : undefined;
-    const isQuotaOrRateLimit =
-      statusCode === 429 || /429|rate limit|quota/i.test(reason);
-    const isTimeout = /timed out/i.test(reason);
-    if (isQuotaOrRateLimit || isTimeout) {
-      const isDailyQuota = /per day|daily/i.test(reason);
-      ttsCooldownUntil = Date.now() + (isDailyQuota ? 10 * 60_000 : 60_000);
-      ttsCooldownReason = reason;
-    }
-    return withCors(NextResponse.json(
-      {
+      const latencyMs = Math.max(1, Date.now() - startedAt);
+      const extracted = extractAudioFromInteraction(interaction);
+
+      if (!extracted) {
+        lastReason = "No audio payload returned by Gemini TTS; falling back to Web Speech.";
+        continue;
+      }
+
+      const playable = ensureBrowserPlayableAudio(
+        extracted.audioBase64,
+        extracted.mimeType,
+      );
+
+      const responsePayload: ScreenReaderTtsResponse = {
         configured: true,
-        model: MODELS.TTS,
+        model,
+        audioBase64: playable.audioBase64,
+        mimeType: playable.mimeType,
         latencyMs,
-        fallback: "web_speech",
-        reason,
-      },
-      { status: 200 },
-    ));
+      };
+
+      setCachedValue(cacheKey, responsePayload);
+      return withCors(NextResponse.json(responsePayload, { status: 200 }));
+    } catch (err) {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      const reason = sanitizeErrorMessage(err);
+      lastReason = reason;
+      const statusCode =
+        err && typeof err === "object" && "status" in err
+          ? (err as { status?: number }).status
+          : undefined;
+      const isQuotaOrRateLimit =
+        statusCode === 429 || /429|rate limit|quota/i.test(reason);
+      const isTimeout = /timed out/i.test(reason);
+      if (isQuotaOrRateLimit || isTimeout) {
+        const isDailyQuota = /per day|daily/i.test(reason);
+        ttsModelCooldowns.set(model, {
+          until: Date.now() + (isDailyQuota ? 10 * 60_000 : 60_000),
+          reason,
+        });
+      }
+    }
   }
+
+  return withCors(NextResponse.json(
+    {
+      configured: true,
+      model: lastAttemptedModel,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      fallback: "web_speech",
+      reason: lastReason,
+    },
+    { status: 200 },
+  ));
 }

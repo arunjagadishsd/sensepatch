@@ -2451,6 +2451,24 @@ const HARNESS_RUNTIME_SCRIPT = `
           index: currentFocusIndex >= 0 ? currentFocusIndex : 0,
           eventNotice: 'Voice command activated "' + accessibleName + '".'
         });
+      } else {
+        var pageFocusNodes = enumerateFocusNodes(document);
+        var matchedIdx = -1;
+        for (var pfn = 0; pfn < pageFocusNodes.length; pfn++) {
+          if (pageFocusNodes[pfn].selector === selector) {
+            matchedIdx = pfn;
+            break;
+          }
+        }
+        if (matchedIdx >= 0) {
+          handleWalkFocus({
+            index: matchedIdx,
+            eventNotice:
+              (isInput ? 'Voice command focused "' : 'Voice command activated "') +
+              accessibleName +
+              '".'
+          });
+        }
       }
     }, 60);
   }
@@ -2471,6 +2489,10 @@ const HARNESS_RUNTIME_SCRIPT = `
     } else if (data.type === "RESET_HARNESS") {
       resetHarnessState();
     } else if (data.type === "WALK_FOCUS") {
+      if (actionTimer !== null) {
+        clearTimeout(actionTimer);
+        actionTimer = null;
+      }
       handleWalkFocus(data);
     } else if (data.type === "ACTIVATE_CURRENT") {
       handleActivateCurrent();

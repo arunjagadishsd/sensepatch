@@ -15,7 +15,6 @@ const MULTIMODAL_ESSENTIAL_GATES = new Set<string>([
   "color_only_form_error",
   "color_only_deadline_urgency",
   "color_only_status_cue",
-  "color_muted_hint_legibility",
   "icon_no_deceptive_affordance",
 ]);
 
@@ -129,6 +128,22 @@ export function reconcileSemanticGates(
     // Tier A deterministically verifiable gates: reconcile failing model claims
     // when concrete browser/DOM evidence proves compliance.
     switch (gate.id) {
+      case "color_muted_hint_legibility":
+        if (!axeSet.has("color-contrast")) {
+          reconciledGateCount += 1;
+          return reconcilePass(
+            gate,
+            "Browser contrast audit verified 0 WCAG AA color-contrast violations.",
+            "Verified by axe-core: 0 color-contrast violations",
+          );
+        }
+        return {
+          ...gate,
+          advisory: false,
+          verificationSource: "deterministic_dom",
+          evidence: gate.evidence ?? "Observed: axe color-contrast violation",
+        };
+
       case "focus_no_modal_trap":
         if (
           facts.modalCount > 0 &&

@@ -175,6 +175,24 @@ describe("reconcileSemanticGates", () => {
     });
     expect(result.gates[0].evidence).toContain("1 color-only status indicator");
   });
+
+  it("reconciles color_muted_hint_legibility against axe color-contrast violations", () => {
+    const cleanContrast = reconcileSemanticGates(
+      [gate("color_muted_hint_legibility", { category: "color", passed: false, probability: 0.25 })],
+      baseFacts({ axeViolationIds: [] }),
+    );
+    expect(cleanContrast.reconciledGateCount).toBe(1);
+    expect(cleanContrast.actionableFailingGateIds).toEqual([]);
+    expect(cleanContrast.gates[0].verificationSource).toBe("reconciled_by_dom");
+
+    const failingContrast = reconcileSemanticGates(
+      [gate("color_muted_hint_legibility", { category: "color", passed: false, probability: 0.25 })],
+      baseFacts({ axeViolationIds: ["color-contrast"] }),
+    );
+    expect(failingContrast.reconciledGateCount).toBe(0);
+    expect(failingContrast.actionableFailingGateIds).toEqual(["color_muted_hint_legibility"]);
+    expect(failingContrast.gates[0].verificationSource).toBe("deterministic_dom");
+  });
 });
 
 describe("buildFunctionalRegressionCheck", () => {
