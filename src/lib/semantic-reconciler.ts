@@ -70,6 +70,42 @@ export function reconcileSemanticGates(
       }
       if (
         facts &&
+        gate.id === "focus_escape_dismissal" &&
+        facts.modalCount > 0 &&
+        facts.modalVerification.some((m) => !m.escapeCloses)
+      ) {
+        const failed = facts.modalVerification.find((m) => !m.escapeCloses);
+        return {
+          ...gate,
+          passed: false,
+          rawModelPassed: true,
+          advisory: false,
+          verificationSource: "deterministic_dom",
+          evidence: `Observed: Escape did not dismiss ${failed?.selector ?? "dialog"}`,
+          reason:
+            "Browser keyboard probe confirmed pressing Escape does not dismiss the dialog.",
+        };
+      }
+      if (
+        facts &&
+        gate.id === "focus_close_control_focusable" &&
+        facts.modalCount > 0 &&
+        facts.modalVerification.some((m) => !m.hasFocusableClose)
+      ) {
+        const failed = facts.modalVerification.find((m) => !m.hasFocusableClose);
+        return {
+          ...gate,
+          passed: false,
+          rawModelPassed: true,
+          advisory: false,
+          verificationSource: "deterministic_dom",
+          evidence: `Observed: ${failed?.selector ?? "dialog"} lacks a keyboard-focusable close button`,
+          reason:
+            "Browser keyboard probe confirmed the dialog close control is not keyboard-focusable.",
+        };
+      }
+      if (
+        facts &&
         gate.id === "color_only_status_cue" &&
         facts.emptyColorDotCount > 0
       ) {

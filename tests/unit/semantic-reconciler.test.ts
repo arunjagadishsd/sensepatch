@@ -214,6 +214,39 @@ describe("reconcileSemanticGates", () => {
     }
   });
 
+  it("deterministically overrides mistaken model passes on modal escape and close-control gates", () => {
+    const facts = baseFacts({
+      modalCount: 1,
+      focusTrapCount: 1,
+      modalVerification: [
+        {
+          selector: "#utility-modal",
+          hasFocusableClose: false,
+          escapeCloses: false,
+          focusContainment: false,
+          noEscapeTrap: false,
+        },
+      ],
+    });
+    const result = reconcileSemanticGates(
+      [
+        gate("focus_escape_dismissal", { category: "focus", passed: true, probability: 0.75 }),
+        gate("focus_close_control_focusable", { category: "focus", passed: true, probability: 0.88 }),
+      ],
+      facts,
+    );
+    expect(result.actionableFailingGateIds).toEqual([
+      "focus_escape_dismissal",
+      "focus_close_control_focusable",
+    ]);
+    for (const g of result.gates) {
+      expect(g.passed).toBe(false);
+      expect(g.rawModelPassed).toBe(true);
+      expect(g.verificationSource).toBe("deterministic_dom");
+      expect(g.evidence).toContain("#utility-modal");
+    }
+  });
+
   it("reconciles hierarchy_action_affordance to passed when all controls are native, named, and contrast-passing", () => {
     const result = reconcileSemanticGates(
       [gate("hierarchy_action_affordance", { type: "score", score: 1, category: "hierarchy", passed: false })],

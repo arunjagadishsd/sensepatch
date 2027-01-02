@@ -51,3 +51,6 @@ CODEX_PROMPT.md
 CURSOR_PROMPT.md
 DEVELOPMENT_STATUS.md
 orchestration/
+test-results/
+playwright-report/
+handoff.md

@@ -2045,6 +2045,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
 
   // Export handlers
   const handleDownloadDiff = () => {
+    if (!diffHasChanges || !unifiedDiff) return;
     downloadTextFile(diffDownloadFilename, unifiedDiff, "text/plain");
   };
 
@@ -4038,7 +4039,13 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                     <button
                       type="button"
                       onClick={handleDownloadDiff}
-                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
+                      disabled={!diffHasChanges}
+                      title={
+                        diffHasChanges
+                          ? "Download unified diff patch"
+                          : "Compile a verified patch first to generate a diff"
+                      }
+                      className="flex items-center gap-1 rounded border border-zinc-800 bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       .diff
@@ -4250,7 +4257,7 @@ function getPlainEnglishViolation(v: AxeViolationItem): {
                   Use SensePatch Everywhere
                 </h2>
                 <p className="mt-0.5 text-xs text-zinc-300">
-                  4 surfaces powered by one live Cloudflare Worker (Gemini Decision 2 + Helium + 3.8 Flash TTS).
+                  4 surfaces powered by one live Cloudflare Worker (Gemini Decision 2 + Gemini 4 Hydrogen + 3.8 Flash Lite TTS).
                 </p>
               </div>
               <button
